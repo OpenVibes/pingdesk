@@ -1,0 +1,16 @@
+{
+  "name": "Pingdesk",
+  "short_name": "Pingdesk",
+  "description": "One inbox for your agents.",
+  "start_url": "/app/",
+  "scope": "/app/",
+  "display": "standalone",
+  "background_color": "#F4F0E7",
+  "theme_color": "#F4F0E7",
+  "icons": [
+    { "src": "/app/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/app/icon-256.png", "sizes": "256x256", "type": "image/png" },
+    { "src": "/app/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/app/icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

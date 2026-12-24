@@ -1,0 +1,20 @@
+# Pingdesk server. Settings go in server/.env (copy .env.example); the file is optional.
+name: pingdesk
+services:
+  api:
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+    image: pingdesk-api
+    restart: unless-stopped
+    # Host networking lets Pingdesk reach PingBuddy and Ping Mail on 127.0.0.1.
+    # It listens on PINGDESK_BIND:PINGDESK_PORT (0.0.0.0:8650 by default) over plain HTTP.
+    # Keep it on a private network such as Tailscale or WireGuard, and firewall port 8650 from the internet and LAN.
+    network_mode: host
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - data:/data            # SQLite database and secret.key (never down -v)
+volumes:
+  data:
