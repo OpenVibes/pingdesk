@@ -116,6 +116,7 @@ def alert_out(
         "answered_at": fmt_ts(row.get("answered_at"), tz),
         "release_count": int(row["release_count"]),
         "last_release_reason": row["last_release_reason"],
+        "last_failure_reason": row["last_failure_reason"],
         "expired_count": int(row["expired_count"]),
         "failed_count": int(row.get("failed_count") or 0),
         "stuck": bool(row.get("stuck")),

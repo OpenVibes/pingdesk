@@ -65,7 +65,7 @@ Frozen contract between the server (`pingdesk`), web app (`/app/`, desktop & pho
   "needs":"agent","priority":"normal","fetch":{"tool":"get_entry","arguments":{"id":412}},"fetch_blocked":false,
   "status":"claimed","count":2,"first_at":"2026-12-25T09:10:00+05:30","last_at":"2026-12-25T09:14:00+05:30",
   "claimed_by":"pingbuddy","claimed_at":"2026-12-25T09:15:00+05:30","lease_until":"2026-12-25T09:30:00+05:30",
-  "note":"","question":"","details":"","answer":"","answered_at":null,"release_count":0,"last_release_reason":"","expired_count":0,"failed_count":0,"stuck":false,"available_at":null,
+  "note":"","question":"","details":"","answer":"","answered_at":null,"release_count":0,"last_release_reason":"","last_failure_reason":"","expired_count":0,"failed_count":0,"stuck":false,"available_at":null,
   "mail_id":null,"mail_status":"none","mail_error":"","stuck_mail_status":"none","resolved_by":null,"resolved_at":null,
   "created_at":"2026-12-25T09:10:02+05:30","updated_at":"2026-12-25T09:15:00+05:30"
 }

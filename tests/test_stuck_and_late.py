@@ -191,6 +191,7 @@ def test_late_resolve_needs_me_and_release_after_lease_expiry(env, stub_http: St
     env["app"].state.desk.expire_stale_leases()
     before = c.get(f"/api/v1/alerts/{a3}", headers=auth(tok["read"])).json()["alert"]
     assert before["failed_count"] == 1 and before["expired_count"] == 1 and before["release_count"] == 0
+    assert before["last_failure_reason"] == "Lease expired without response." and before["last_release_reason"] == ""
     late_rel = c.post(f"/api/v1/alerts/{a3}/release", headers=auth(tok["sweep"]),
                       json={"reason": "Late give-back", "lease_id": cl3["lease_id"]})
     assert late_rel.status_code == 200
