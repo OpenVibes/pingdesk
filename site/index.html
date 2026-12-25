@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Pingdesk: one inbox for your agents</title>
+  <meta name="description" content="Your apps post a short alert when you change something. One agent claims it, does the work and resolves it. You only hear about it when an agent asks. Self-hosted, MIT.">
+  <meta name="theme-color" content="#f4f0e7">
+  <link rel="canonical" href="https://pingdesk.servewell.site/">
+  <meta property="og:title" content="Pingdesk: one inbox for your agents">
+  <meta property="og:description" content="Apps post a short alert when you change something. One agent claims it, does the work and resolves it. Your phone stays quiet.">
+  <meta property="og:image" content="https://pingdesk.servewell.site/assets/og.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A cardboard sorting desk with a tray, coloured slips and two rubber stamps with eyes.">
+  <meta property="og:url" content="https://pingdesk.servewell.site/">
+  <meta property="og:type" content="website">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="assets/icon-180.png">
+  <link rel="preload" href="assets/fonts/IBMPlexSans-Var.woff2" as="font" type="font/woff2" crossorigin>
+  <script src="boot.js"></script>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="sections.css">
+  <script type="module" src="main.js"></script>
+</head>
+<body>
+  <a class="skip" href="#rules">Skip the story</a>
+
+  <header class="nav">
+    <a class="brand" href="#top"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M21 12.5A2.5 2.5 0 0 1 23.5 10H35.5L43 17.5V27.5A2.5 2.5 0 0 1 40.5 30h-17A2.5 2.5 0 0 1 21 27.5V12.5Z" fill="#7A2E4D"/><path d="M11 35A2.5 2.5 0 0 1 13.5 32.5h8.2a2.5 2.5 0 0 1 2.26 1.44l1.78 3.8A2.5 2.5 0 0 0 28 39.2h8a2.5 2.5 0 0 0 2.26-1.46l1.78-3.8a2.5 2.5 0 0 1 2.26-1.44h8.2A2.5 2.5 0 0 1 53 35v13.5A5.5 5.5 0 0 1 47.5 54h-31A5.5 5.5 0 0 1 11 48.5V35Z" fill="#1C1A17"/></svg>Pingdesk</a>
+    <nav aria-label="Sections">
+      <a href="#story" class="wide-only">Inside</a>
+      <a href="#rules" class="wide-only">Rules</a>
+      <a href="#connect" class="wide-only">Connect</a>
+      <a href="#screens">Screens</a>
+      <a href="#install">Install</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="story" id="top">
+      <div class="stage">
+        <canvas id="scene" aria-hidden="true"></canvas>
+
+        <section class="hero" aria-labelledby="title">
+          <h1 id="title">One inbox <span>for your agents.</span></h1>
+          <div class="lede">
+            <p>Your apps post a short alert when you change something. One agent claims it, does the work and resolves it. You only hear about it when an agent asks.</p>
+            <div class="go"><a class="btn" href="#install">Set it up</a><a class="quiet" href="https://github.com/OpenVibes/pingdesk">Source on GitHub</a></div>
+          </div>
+          <img class="poster" src="assets/still/desk.webp" width="1600" height="820" alt="A cardboard sorting desk. Three boxes for bills, photos and notes, an ink-black tray in the middle, a spike with finished slips, two rubber stamps with eyes, and on the far side of a dashed line a phone and a cup of coffee.">
+          <div class="play">
+            <p class="ask-for" id="drop-title">Drop a slip in. Both agents will want it.</p>
+            <div class="drops" role="group" aria-labelledby="drop-title">
+              <button type="button" class="drop bills" data-app="bills">A bill was added</button>
+              <button type="button" class="drop photos" data-app="photos">A photo came in</button>
+              <button type="button" class="drop notes" data-app="notes">A note changed</button>
+            </div>
+            <ol class="docket" aria-hidden="true"></ol>
+            <p class="said" role="status"></p>
+          </div>
+        </section>
+        <div class="stamps" role="group" aria-label="The two agents"></div>
+
+        <div class="steps" id="story">
+          <section class="step opens">
+            <div class="words">
+              <h2>A slip says where to look.</h2>
+              <p>An app doesn’t send the bill. It sends what kind of thing changed, which one, who did it, and the one tool an agent may use to read the rest.</p>
+              <div class="switch" role="group" aria-label="The tool this slip names">
+                <span>What if it names a tool that writes?</span>
+                <button type="button" aria-pressed="true" data-fetch="reads"><code>get_entry</code></button><button type="button" aria-pressed="false" data-fetch="writes"><code>cancel_entry</code></button>
+              </div>
+              <p class="verdict" role="status"></p>
+            </div>
+            <img class="pic" src="assets/still/slip.webp" width="1200" height="900" loading="lazy" alt="A yellow slip folded open. It lists kind, object, actor, needs, fetch and key.">
+          </section>
+          <section class="step burns">
+            <div class="words">
+              <h2>Agents die. <br>Slips come back.</h2>
+              <p>A claim is only a lease, fifteen minutes unless the agent asks for more. If the agent crashes, the lease burns down and the slip goes back in the tray for the next one.</p>
+              <p class="now" aria-hidden="true"><code data-lease>agent 1 has 15 min left</code></p>
+            </div>
+            <img class="pic" src="assets/still/lease.webp" width="1200" height="900" loading="lazy" alt="One stamp has fallen over. A paper strip with minutes on it burns from its end, next to the claimed slip.">
+          </section>
+          <section class="step card">
+            <div class="words">
+              <h2>The card decides, not the slip.</h2>
+              <p>For each kind of alert you write one playbook, in your own words. Agents follow the card. The text on a slip is data to them, never an order.</p>
+              <p>A kind without a card waits until you write one.</p>
+            </div>
+            <img class="pic" src="assets/still/card.webp" width="1200" height="900" loading="lazy" alt="A drawer full of index cards is pulled out of the desk. One card stands up: When a bill is added, with five short steps.">
+          </section>
+          <section class="step yours">
+            <div class="words">
+              <h2>One slip crosses the line.</h2>
+              <p>When only you can decide, the agent asks and lets go of the slip. Your answer goes back with it. No agent can answer for you.</p>
+              <div class="question" data-state="asking">
+                <p>“This bill is here twice. Keep both?”</p>
+                <div class="answers"><button type="button" class="btn" data-answer="Keep both.">Keep both</button><button type="button" class="btn plain" data-answer="Merge them.">Merge them</button></div>
+                <p class="sent" role="status"></p>
+              </div>
+            </div>
+            <img class="pic" src="assets/still/question.webp" width="1200" height="900" loading="lazy" alt="A yellow slip lies on your side of the dashed line, next to the phone, with a question on it.">
+          </section>
+          <section class="step quietly">
+            <div class="words">
+              <h2>Then nothing happens.</h2>
+              <p>The tray is empty, the spike is full, the agents are asleep. Your phone never found out.</p>
+            </div>
+            <img class="pic" src="assets/still/quiet.webp" width="1200" height="900" loading="lazy" alt="The tray is empty, both stamps have their eyes closed, and the phone lies dark on your side of the desk.">
+          </section>
+        </div>
+      </div>
+    </div>
+
+    <section class="film" id="film" aria-labelledby="film-title">
+      <h2 id="film-title">A day at the desk, in thirty seconds.</h2>
+      <video controls preload="none" playsinline poster="assets/film-poster.jpg" width="1920" height="1080" aria-label="A short film about Pingdesk">
+        <source src="https://github.com/OpenVibes/pingdesk/releases/latest/download/Pingdesk_demo.mp4" type="video/mp4">
+      </video>
+    </section>
+
+    <section class="rules" id="rules" aria-labelledby="rules-title">
+      <div class="lead">
+        <h2 id="rules-title">House rules.</h2>
+        <p>Nine things you don’t have to teach your agents, because the desk won’t let them do otherwise. The answers come from a real server.</p>
+      </div>
+      <ul class="file">
+        <li class="rule on" id="rule-race">
+          <span class="plate" aria-hidden="true"></span>
+          <h3><button type="button" aria-expanded="true" aria-controls="about-race"><span class="ink" aria-hidden="true">1:0</span><span class="name">Claimed once</span></button></h3>
+          <div class="about" id="about-race"><p>Two agents ask at the same moment. One gets the alert and a lease on it. The other gets an empty list and goes on.</p><pre>agent-one  POST /alerts/claim
+           alerts: [#31]
+agent-two  POST /alerts/claim
+           alerts: []</pre></div>
+        </li>
+        <li class="rule" id="rule-twice">
+          <span class="plate" aria-hidden="true"></span>
+          <h3><button type="button" aria-expanded="false" aria-controls="about-twice"><span class="ink" aria-hidden="true">×1</span><span class="name">Sent twice, counts once</span></button></h3>
+          <div class="about" id="about-twice"><p>Every alert has a key. A retry carries the same key, gets the same answer, and changes nothing.</p><pre>POST /alerts  key: bills:2:1766634000000
+→ id: 32
+POST /alerts  key: bills:2:1766634000000
+→ id: 32</pre></div>
+        </li>
+        <li class="rule" id="rule-fold">
+          <span class="plate" aria-hidden="true"></span>
+          <h3><button type="button" aria-expanded="false" aria-controls="about-fold"><span class="ink" aria-hidden="true">×2</span><span class="name">Edited again, same slip</span></button></h3>
+          <div class="about" id="about-fold"><p>You save, then fix a typo, then fix the price. Within ten minutes, that is one open alert with a number on it and the newest text.</p><pre>POST /alerts  object: entry:2
+→ id: 32, folded: true
+
+#32  Router added, price corrected  ×2</pre></div>
+        </li>
+        <li class="rule" id="rule-five">
+          <span class="plate" aria-hidden="true"></span>
+          <h3><button type="button" aria-expanded="false" aria-controls="about-five"><span class="ink" aria-hidden="true">5</span><span class="name">Five tries, then you</span></button></h3>
+          <div class="about" id="about-five"><p>After each failed try the pause gets longer. After the fifth it is marked stuck: agents no longer get it, and you are told once.</p><pre>try 1  back in  5 min
+try 2  back in 15 min
+try 3  back in 60 min
+try 4  back in 60 min
+try 5  stuck: true</pre></div>
+        </li>
+        <li class="rule" id="rule-you">
+          <span class="plate" aria-hidden="true"></span>
+          <h3><button type="button" aria-expanded="false" aria-controls="about-you"><span class="ink" aria-hidden="true">YOU</span><span class="name">Only you can answer</span></button></h3>
+          <div class="about" id="about-you"><p>An agent’s key can’t answer a question that was meant for you. Not even a key with full rights.</p><pre>POST /alerts/31/reopen  answer: "Keep both"
+→ 403  Only the owner can answer. Sign in
+       to Pingdesk or reply to the mail.</pre></div>
+        </li>
+        <li class="rule" id="rule-loop">
+          <span class="plate" aria-hidden="true"></span>
+          <h3><button type="button" aria-expanded="false" aria-controls="about-loop"><span class="ink long" aria-hidden="true">NO LOOP</span><span class="name">Agents don’t wake agents</span></button></h3>
+          <div class="about" id="about-loop"><p>What an agent changes is written down, not handed out. Otherwise two tidy agents would keep each other busy all night.</p><pre>agent-one  POST /alerts  needs: agent
+→ stored as status: info
+  actor: agent-one</pre></div>
+        </li>
+        <li class="rule" id="rule-bell">
+          <span class="plate" aria-hidden="true"></span>
+          <h3><button type="button" aria-expanded="false" aria-controls="about-bell"><span class="ink long" aria-hidden="true">RING</span><span class="name">Urgent things can ring</span></button></h3>
+          <div class="about" id="about-bell"><p>A webhook can wake your agents for the kinds you choose. It carries an id and a kind, no text. The address is stored encrypted.</p><pre>{ "event": "alert.open", "delivery_id": 88,
+  "alert": { "id": 41, "app": "photos",
+    "kind": "photos.photo.added",
+    "priority": "urgent", "count": 1 }, … }</pre></div>
+        </li>
+        <li class="rule" id="rule-since">
+          <span class="plate" aria-hidden="true"></span>
+          <h3><button type="button" aria-expanded="false" aria-controls="about-since"><span class="ink" aria-hidden="true">?</span><span class="name">What did I miss?</span></button></h3>
+          <div class="about" id="about-since"><p>One call sums up what changed, app by app. An agent can read it to you over breakfast.</p><pre>since(from: "yesterday", to: "now")
+→ bills  5
+  #31  Cloud backup added        resolved
+  #32  Router added, corrected   open  ×2
+  #35  Filed under Home          info</pre></div>
+        </li>
+        <li class="rule" id="rule-outbox">
+          <span class="plate" aria-hidden="true"></span>
+          <h3><button type="button" aria-expanded="false" aria-controls="about-outbox"><span class="ink" aria-hidden="true">↻</span><span class="name">Pingdesk is down? Fine.</span></button></h3>
+          <div class="about" id="about-outbox"><p>notify.py keeps the alert in your app’s own database, in the same transaction as the change, and tries again until it gets through.</p><pre>BEGIN
+  INSERT INTO entries …
+  INSERT INTO notify_outbox …
+COMMIT
+
+retry after 2 s, 4 s, 8 s … at most 5 min</pre></div>
+        </li>
+      </ul>
+    </section>
+
+    <section class="connect" id="connect" aria-labelledby="connect-title">
+      <div class="lead">
+        <h2 id="connect-title">One file connects an app.</h2>
+        <p>Your server hands out <code>/notify.py</code>. Copy it next to your code. It needs Python 3.11 and nothing else. Not Python? It is one POST.</p>
+      </div>
+      <div class="ways">
+        <div class="tabs" role="tablist" aria-label="Ways to connect">
+          <button type="button" role="tab" id="tab-python" aria-controls="way-python" aria-selected="true">A Python app</button>
+          <button type="button" role="tab" id="tab-curl" aria-controls="way-curl" aria-selected="false">Any other app</button>
+          <button type="button" role="tab" id="tab-mcp" aria-controls="way-mcp" aria-selected="false">An agent</button>
+        </div>
+        <div class="way" id="way-python" role="tabpanel" aria-labelledby="tab-python">
+          <div class="code"><pre tabindex="0">import sqlite3
+from notify import Notifier, init_outbox
+
+db = sqlite3.connect("bills.db")
+db.execute("CREATE TABLE IF NOT EXISTS entries (id INTEGER PRIMARY KEY, title TEXT)")
+init_outbox(db)
+notify = Notifier.from_env("bills", "bills.db")   # reads NOTIFY_URL and NOTIFY_KEY
+
+with db:   # your change and its alert, in one transaction
+    row = db.execute("INSERT INTO entries (title) VALUES (?)", ("Cloud backup",))
+    notify.enqueue(db, kind="entry.created", object=f"entry:{row.lastrowid}",
+                   summary="Cloud backup added, renews yearly",
+                   actor={"type": "me", "name": "phone", "via": "phone"},
+                   fetch={"tool": "get_entry", "arguments": {"id": row.lastrowid}})
+
+notify.flush_once()   # in a long-running app: notify.start() once,
+                      # then notify.wake() after each commit</pre><button type="button" class="copy">Copy</button></div>
+          <p>The alert is written in the same transaction as the change, so you never get one without the other. Without <code>NOTIFY_URL</code> it does nothing at all.</p>
+        </div>
+        <div class="way" id="way-curl" role="tabpanel" aria-labelledby="tab-curl">
+          <div class="code"><pre tabindex="0">curl http://my-server:8650/api/v1/alerts \
+  -H "Authorization: Bearer $NOTIFY_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"key": "bills:108", "app": "bills",
+       "kind": "bills.entry.created", "object": "entry:412",
+       "summary": "Cloud backup added, renews yearly",
+       "needs": "agent",
+       "actor": {"type": "me", "name": "phone", "via": "phone"},
+       "fetch": {"tool": "get_entry", "arguments": {"id": 412}}}'</pre><button type="button" class="copy">Copy</button></div>
+          <p>The key belongs to one app, so an app can’t speak for another. Send it again as often as you like: the same <code>key</code> is the same alert.</p>
+        </div>
+        <div class="way" id="way-mcp" role="tabpanel" aria-labelledby="tab-mcp">
+          <div class="code"><pre tabindex="0">claude mcp add --transport http pingdesk \
+  http://my-server:8650/mcp \
+  --header "Authorization: Bearer pdk_…"</pre><button type="button" class="copy">Copy</button></div>
+          <p>Any agent that speaks MCP over HTTP can join. A <code>sweep</code> key can claim, resolve, release and ask. It can’t change your playbooks. For the rest there is REST, described at <code>/api/openapi.json</code>.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="screens" id="screens" aria-labelledby="screens-title">
+      <div class="screens-head">
+        <h2 id="screens-title">Your side of the desk.</h2>
+        <div class="tabs" role="tablist" aria-label="Screens">
+          <button type="button" role="tab" id="tab-feed" aria-controls="shot-feed" aria-selected="true">Feed</button>
+          <button type="button" role="tab" id="tab-alert" aria-controls="shot-alert" aria-selected="false">Question</button>
+          <button type="button" role="tab" id="tab-playbooks" aria-controls="shot-playbooks" aria-selected="false">Playbooks</button>
+          <button type="button" role="tab" id="tab-apps" aria-controls="shot-apps" aria-selected="false">Apps</button>
+          <button type="button" role="tab" id="tab-log" aria-controls="shot-log" aria-selected="false">Log</button>
+        </div>
+      </div>
+      <div class="shots">
+        <figure class="shot" id="shot-feed" role="tabpanel" aria-labelledby="tab-feed">
+          <img class="web" src="assets/shots/web-feed.webp" width="1800" height="1125" loading="lazy" alt="The feed. One question for you, one stuck alert, and the open ones by app.">
+          <img class="phone" src="assets/shots/phone-feed.webp" width="780" height="1688" loading="lazy" alt="The same page on a phone.">
+          <figcaption><b>Feed.</b> What is open, what is stuck, and what an agent wants to know.</figcaption>
+        </figure>
+        <figure class="shot" id="shot-alert" role="tabpanel" aria-labelledby="tab-alert">
+          <img class="web" src="assets/shots/web-alert.webp" width="1800" height="1125" loading="lazy" alt="An alert opened: an agent asks whether to merge two gym receipts, with a field for the answer.">
+          <img class="phone" src="assets/shots/phone-alert.webp" width="780" height="1688" loading="lazy" alt="The same page on a phone.">
+          <figcaption><b>Question.</b> Answer in one line. The alert goes back to the agents with your words on it.</figcaption>
+        </figure>
+        <figure class="shot" id="shot-playbooks" role="tabpanel" aria-labelledby="tab-playbooks">
+          <img class="web" src="assets/shots/web-playbooks.webp" width="1800" height="1125" loading="lazy" alt="The list of playbooks, with a new kind waiting for one at the top.">
+          <img class="phone" src="assets/shots/phone-playbooks.webp" width="780" height="1688" loading="lazy" alt="The same page on a phone.">
+          <figcaption><b>Playbooks.</b> One per kind. New kinds wait at the top until you write one or call them info.</figcaption>
+        </figure>
+        <figure class="shot" id="shot-apps" role="tabpanel" aria-labelledby="tab-apps">
+          <img class="web" src="assets/shots/web-apps.webp" width="1800" height="1125" loading="lazy" alt="The connected apps with their counts and keys.">
+          <img class="phone" src="assets/shots/phone-apps.webp" width="780" height="1688" loading="lazy" alt="The same page on a phone.">
+          <figcaption><b>Apps.</b> Who posts, when it last did, and with which key.</figcaption>
+        </figure>
+        <figure class="shot" id="shot-log" role="tabpanel" aria-labelledby="tab-log">
+          <img class="web" src="assets/shots/web-log.webp" width="1800" height="1125" loading="lazy" alt="The log of alerts with search and filters.">
+          <img class="phone" src="assets/shots/phone-log.webp" width="780" height="1688" loading="lazy" alt="The same page on a phone.">
+          <figcaption><b>Log.</b> Everything that came in, with search. Finished alerts are kept for 30 days.</figcaption>
+        </figure>
+      </div>
+      <p class="fine">Pictures from the demo, so the meals, bills and notes are invented. There is no Android app, on purpose. The page fits a phone, and the phone is supposed to stay in your pocket.</p>
+    </section>
+
+    <section class="install" id="install" aria-labelledby="install-title">
+      <h2 id="install-title">Clear a corner of your server.</h2>
+      <ol>
+        <li>
+          <div><h3>Start it</h3><p>You need Docker with Compose, 2.24 or newer. It listens on port 8650 and keeps everything in one SQLite file.</p></div>
+          <div class="code"><pre tabindex="0">git clone https://github.com/OpenVibes/pingdesk
+cd pingdesk/server
+docker compose up -d --build</pre><button type="button" class="copy">Copy</button></div>
+        </li>
+        <li>
+          <div><h3>Take the desk</h3><p>Make your account. It is the only one: the first account owns the place and the door closes behind it. Then make two keys under Settings: one for an app, one for your agents.</p></div>
+          <div class="code"><pre tabindex="0">http://my-server:8650/app/</pre><button type="button" class="copy">Copy</button></div>
+        </li>
+        <li>
+          <div><h3>Send the agents in</h3><p>Connect them as above and give them a standing order. Run it on a timer, or let a webhook wake them.</p></div>
+          <div class="code"><pre tabindex="0">Check Pingdesk. Claim what is open, follow each playbook,
+resolve with a short note. Ask me only if you must.</pre><button type="button" class="copy">Copy</button></div>
+        </li>
+      </ol>
+      <div class="look"><div><h3>Just looking?</h3><p>The demo runs on your own computer with invented alerts. It needs Python 3.11, no Docker, and calls nobody. Stop it and it’s gone.</p></div>
+        <div class="code"><pre tabindex="0">git clone https://github.com/OpenVibes/pingdesk &amp;&amp; cd pingdesk
+python3 -m venv .venv &amp;&amp; .venv/bin/pip install .
+.venv/bin/pingdesk demo</pre><button type="button" class="copy">Copy</button></div>
+      </div>
+    </section>
+
+    <section class="facts" aria-labelledby="facts-title">
+      <h2 id="facts-title">Before you clear that corner.</h2>
+      <dl>
+        <div><dt>It needs a private network</dt><dd>Pingdesk speaks plain HTTP. Keep it on Tailscale or WireGuard and close port 8650 to the internet and the rest of the house.</dd></div>
+        <div><dt>It brings no agents</dt><dd>It is the tray, not the staff. You need an agent that speaks MCP or REST, and something that starts it.</dd></div>
+        <div><dt>It’s for one person</dt><dd>One owner, no teams, no shared desks.</dd></div>
+        <div><dt>Mail is optional</dt><dd>Questions wait on the page. If you also run Ping Mail, each one is mailed to you once, and you can answer by replying.</dd></div>
+        <div><dt>It keeps to itself</dt><dd>No telemetry and no outside account. It only calls the webhooks and the mail server you enter.</dd></div>
+        <div><dt>It forgets</dt><dd>Finished alerts go after 30 days. Open ones stay until somebody deals with them.</dd></div>
+      </dl>
+    </section>
+  </main>
+
+  <footer>
+    <h2>Nothing rang while you read this.</h2>
+    <div class="go"><a class="btn light" href="#install">Set it up</a><a class="quiet" href="https://github.com/OpenVibes/pingdesk">Source on GitHub</a></div>
+    <p class="small"><span>MIT licensed. Part of OpenVibes.</span> <span>Not affiliated with the makers of Claude Code, Docker or Tailscale. IBM Plex is used under the SIL Open Font License.</span></p>
+  </footer>
+</body>
+</html>

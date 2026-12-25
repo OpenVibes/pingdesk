@@ -209,3 +209,28 @@ def test_database_of_the_first_version_is_upgraded_in_place(env, tmp_path: Path)
     assert db.val("SELECT 1 FROM sqlite_master WHERE name='idx_alert_keys_alert'") == 1
     assert db.one("SELECT id, key FROM alerts") == {"id": aid, "key": "r:1"}
     db.close_thread()
+
+
+def test_counts_in_since_and_in_a_filtered_claim_fit_together(env):
+    c, tok = env["client"], env["tokens"]
+    _playbook(env)
+    for i in range(3):                                      # three edits of one thing fold into one alert
+        _post(env, "renewloft", key=f"e{i}", obj="entry:1")
+    _post(env, "renewloft", key="other", obj="entry:2")
+    c.put(f"{U}/playbooks/katori.meal.waiting", headers=auth(tok["full"]), json={"mode": "handle", "instructions": "Look."})
+    _post(env, "post_unpinned", key="m", app="katori", kind="katori.meal.waiting", obj="meal:1", needs="info")
+    env["app"].state.db.x("UPDATE alerts SET status='open', needs='agent' WHERE app='katori'")
+    row = c.get(f"{U}/since", params={"from": "today", "to": "now", "app": "renewloft"}, headers=auth(tok["read"])).json()["apps"][0]
+    assert row["total"] == 2 and row["by_kind"] == {"renewloft.entry.created": 2}
+    claim = lambda **kw: c.post(f"{U}/alerts/claim", headers=auth(tok["sweep"]), json={"limit": 1, **kw}).json()  # noqa: E731
+    assert claim(app="renewloft")["remaining_open"] == 1
+    assert claim(kind="renewloft.entry.created")["remaining_open"] == 0
+    assert claim()["remaining_open"] == 0
+
+
+def test_only_the_owner_of_the_folder_can_read_the_database(tmp_path: Path):
+    path = tmp_path / "pingdesk.db"
+    path.touch(0o644)                                       # as the first version left it
+    db = DB(path)
+    db.set_meta("x", 1)
+    assert {f.stat().st_mode & 0o777 for f in tmp_path.glob("pingdesk.db*")} == {0o600}

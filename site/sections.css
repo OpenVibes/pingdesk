@@ -1,0 +1,109 @@
+/* Everything after the story. */
+.film { padding: clamp(60px, 10vh, 120px) var(--pad) 0; }
+.film h2 { max-width: 13em; margin-bottom: clamp(26px, 5vh, 48px); }
+.film video { width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: 6px; background: var(--raised); }
+.lead { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 20px 5vw; align-items: end; margin-bottom: clamp(28px, 5vh, 54px); }
+.lead p { max-width: 30em; color: var(--muted); }
+
+/* ---------- house rules: a card file with one card always open ---------- */
+.rules { padding: clamp(90px, 16vh, 180px) var(--pad) 0; }
+.file { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: minmax(178px, auto); grid-auto-flow: dense; gap: 12px; }
+.rule { position: relative; min-width: 0; }
+.rule.on { grid-column: span 2; grid-row: span 2; }
+.rule.on:nth-child(n + 8) { grid-area: 2 / 3 / span 2 / span 2; }          /* the last ones open upwards, so the file keeps its height */
+.plate { position: absolute; inset: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; transform-origin: 0 0; transition: background-color 200ms, border-color 200ms; }
+.rule:not(.on):hover .plate { background: #fff; border-color: var(--line-2); }
+.rule h3 { position: relative; font: inherit; height: 100%; }
+.rule.on h3 { height: auto; }
+.rule button { display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; gap: 16px; width: 100%; height: 100%; padding: 20px; text-align: left; border-radius: 6px; }
+.rule.on button { cursor: default; height: auto; flex-direction: row; justify-content: flex-start; align-items: center; gap: 20px; padding: 26px 28px 0; }
+.ink { display: inline-grid; place-items: center; min-width: 58px; height: 46px; padding: 0 10px; border: 3px solid var(--claret); border-radius: 5px; color: var(--claret); font-weight: 700; font-size: 24px; line-height: 1; letter-spacing: 0.01em; white-space: nowrap; transform: rotate(-5deg); transition: transform 260ms var(--out); }
+.ink.long { font-size: 17px; }
+.rule:nth-child(3n + 2) .ink { transform: rotate(3deg); } .rule:nth-child(4n) .ink { transform: rotate(-8deg); }
+.rule:not(.on) button:hover .ink { transform: translateY(-5px) rotate(-1deg) scale(1.05); }
+.rule:not(.on) button:active .ink { transform: translateY(2px) scale(0.94); transition-duration: 40ms; }
+.name { font-weight: 600; font-size: 20px; line-height: 1.18; letter-spacing: -0.015em; }
+.rule.on .name { font-size: clamp(24px, 2.2vw, 34px); letter-spacing: -0.03em; }
+.about { position: relative; padding: 16px 28px 28px; }
+.about p { max-width: 34em; }
+.about pre { margin-top: 18px; padding: 16px 18px; border-radius: 4px; background: var(--raised); font-size: 14px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.js .rule:not(.on) .about { display: none; }
+html:not(.js) .file { grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); }
+html:not(.js) .rule { grid-column: auto; grid-row: auto; }
+html:not(.js) .rule h3 { height: auto; }
+html:not(.js) .rule button { height: auto; flex-direction: row; align-items: center; justify-content: flex-start; }
+
+/* ---------- code, tabs ---------- */
+.connect { padding: clamp(90px, 16vh, 180px) var(--pad) 0; }
+.tabs { display: flex; flex-wrap: wrap; gap: 4px; }
+.tabs button { min-height: 46px; padding: 0 16px; border-radius: 6px; font-weight: 600; color: var(--muted); transition: color 180ms, background-color 180ms; }
+.tabs button:hover { color: var(--ink); background: var(--raised); }
+.tabs button[aria-selected="true"] { background: var(--ink); color: var(--panel); }
+.ways { display: grid; grid-template-rows: auto 1fr; gap: 14px; }
+.way { grid-area: 2 / 1; display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr); gap: 20px 4vw; align-items: end; }
+.js .way.off { visibility: hidden; }
+.way p { max-width: 27em; color: var(--muted); }
+.code { position: relative; min-width: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; align-self: start; }
+.code pre { padding: 22px 104px 22px 24px; font-size: 15px; line-height: 1.62; overflow-x: auto; }
+.copy { position: absolute; right: 10px; top: 10px; min-width: 76px; min-height: 40px; padding: 0 12px; border-radius: 5px; background: var(--claret); color: #fff; font-weight: 600; font-size: 15px; box-shadow: 0 3px 0 var(--claret-deep); transition: transform 200ms var(--out), box-shadow 200ms var(--out); }
+.copy:active { transform: translateY(3px); box-shadow: 0 0 0 transparent; transition-duration: 40ms; }
+html:not(.js) :is(.tabs, .copy) { display: none; }
+html:not(.js) .way { grid-area: auto; }
+
+/* ---------- screens ---------- */
+.screens { padding: clamp(90px, 16vh, 180px) var(--pad) clamp(90px, 15vh, 170px); }
+.screens-head { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 22px 40px; margin-bottom: 30px; }
+.shots { display: grid; }
+.shot { grid-area: 1 / 1; position: relative; padding-right: 12%; }
+.shot[hidden] { display: none; }
+.web { width: 100%; height: auto; border: 1px solid var(--line-2); border-radius: 6px; background: var(--raised); }
+.shot .phone { position: absolute; right: 0; top: 13%; width: 21%; height: auto; border: clamp(4px, 0.55vw, 9px) solid var(--ink); border-radius: clamp(14px, 2.2vw, 36px); background: var(--raised); }
+.shot figcaption { margin-top: 18px; max-width: 40em; }
+.fine { color: var(--muted); font-size: 16px; margin-top: 10px; max-width: 44em; }
+html:not(.js) .shots { display: block; } html:not(.js) .shot { margin-bottom: 60px; }
+
+/* ---------- install ---------- */
+.install { background: var(--claret); color: #fff; padding: clamp(80px, 14vh, 160px) var(--pad); }
+.install ol { margin-top: clamp(32px, 6vh, 64px); }
+.install li, .look { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr); gap: 16px 5vw; padding: 32px 0; border-top: 1px solid #a5647f; }
+.look { padding-bottom: 0; }
+.install h3 { font-size: 27px; font-weight: 700; letter-spacing: -0.03em; line-height: 1.15; }
+.install p { margin-top: 8px; max-width: 27em; color: #f3e2e9; }
+.install .code { color: var(--ink); border: 0; }
+.install :focus-visible { outline-color: #fff; }
+
+/* ---------- facts and the end ---------- */
+.facts { padding: clamp(80px, 14vh, 160px) var(--pad); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.9fr); gap: 40px 5vw; }
+.facts h2 { font-size: clamp(34px, 3.8vw, 62px); }
+.facts dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(290px, 100%), 1fr)); gap: 36px clamp(28px, 4vw, 64px); }
+.facts dt { font-weight: 700; font-size: 21px; letter-spacing: -0.02em; margin-bottom: 6px; }
+.facts dd { color: var(--muted); max-width: 30em; }
+footer { background: var(--ink); color: var(--panel); padding: clamp(70px, 13vh, 150px) var(--pad) 36px; }
+footer h2 { font-size: clamp(42px, 7vw, 124px); max-width: 9.5em; }
+footer .go { margin-top: 34px; }
+footer :focus-visible { outline-color: #e9b9cb; }
+.small { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 60px; margin-top: clamp(50px, 10vh, 110px); font-size: 15px; color: #b9b1a4; }
+
+@media (max-width: 1080px) {
+  .file { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .rule.on:nth-child(n + 8) { grid-area: 3 / 2 / span 2 / span 2; }
+}
+@media (max-width: 900px) {
+  .lead, .facts, .install li, .look, .way { grid-template-columns: minmax(0, 1fr); }
+  .way { align-content: start; }
+}
+@media (max-width: 760px) {
+  .file { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: minmax(136px, auto); gap: 10px; }
+  .rule.on, .rule.on:nth-child(n + 8) { grid-area: auto / span 2; }
+  .rule button { padding: 15px; } .name { font-size: 17px; }
+  .rule.on button { padding: 20px 18px 0; gap: 16px; } .about { padding: 14px 18px 20px; }
+  .about pre { font-size: 12.5px; padding: 13px; }
+  .shot { padding-right: 0; }
+  .shot .phone { position: static; width: 62%; margin: 18px auto 0; border-width: 6px; border-radius: 28px; }
+  .tabs { margin: 0 calc(var(--pad) * -1); padding: 0 var(--pad); flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; max-width: 100vw; }
+  .tabs button { flex: none; padding: 0 13px; }
+  .code pre { padding: 60px 16px 18px; font-size: 13.5px; }
+  .tabs { justify-content: space-between; gap: 0; } .tabs button { padding-inline: 9px; font-size: 15.5px; }
+  .install .code pre, #way-mcp pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+  html:not(.js) .code pre { padding-top: 18px; }
+}

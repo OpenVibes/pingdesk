@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 import json
 import os
 from pathlib import Path
@@ -299,6 +299,8 @@ class DB:
         self.path = str(path)
         self._local = threading.local()
         c = sqlite3.connect(self.path, timeout=30)
+        with suppress(OSError):                     # some mounts know no owners
+            os.chmod(self.path, 0o600)              # it holds password hashes; the files beside it copy this
         c.execute("PRAGMA journal_mode=WAL")
         c.execute("PRAGMA foreign_keys=ON")
         c.executescript(SCHEMA)

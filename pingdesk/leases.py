@@ -166,19 +166,18 @@ def claim_alerts(
         where = ["a.status='open'", "a.stuck=0", "(a.available_at IS NULL OR a.available_at <= ?)"]
         args: list[Any] = [now]
         where.append("(p.kind IS NULL OR p.mode='handle')" if include_unmapped else "p.mode='handle'")
-        if app:
-            where.append("a.app=?")
-            args.append(app.strip().lower())
-        if kind:
-            where.append("a.kind=?")
-            args.append(kind.strip().lower())
+        only, only_args = "", []  # the same choice for the counts below
+        for col, value in (("app", app), ("kind", kind)):
+            if value:
+                only += f" AND a.{col}=?"
+                only_args.append(value.strip().lower())
 
         rows = db.q(
             f"SELECT a.* FROM alerts a LEFT JOIN playbooks p ON p.kind=a.kind "
-            f"WHERE {' AND '.join(where)} "
+            f"WHERE {' AND '.join(where)}{only} "
             f"ORDER BY CASE a.priority WHEN 'urgent' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END, "
             f"a.first_seen_at ASC, a.id ASC LIMIT ?",
-            (*args, lim),
+            (*args, *only_args, lim),
         )
         for r in rows:
             lid = "pdl_" + secrets.token_hex(12)
@@ -200,15 +199,16 @@ def claim_alerts(
         remaining_open = int(
             db.val(
                 "SELECT COUNT(*) FROM alerts a JOIN playbooks p ON p.kind=a.kind AND p.mode='handle' "
-                "WHERE a.status='open' AND a.stuck=0 AND (a.available_at IS NULL OR a.available_at <= ?)",
-                (now,),
+                "WHERE a.status='open' AND a.stuck=0 AND (a.available_at IS NULL OR a.available_at <= ?)" + only,
+                (now, *only_args),
                 default=0,
             )
         )
         unmapped_open = int(
             db.val(
                 "SELECT COUNT(*) FROM alerts a LEFT JOIN playbooks p ON p.kind=a.kind "
-                "WHERE a.status='open' AND a.stuck=0 AND p.kind IS NULL",
+                "WHERE a.status='open' AND a.stuck=0 AND p.kind IS NULL" + only,
+                only_args,
                 default=0,
             )
         )

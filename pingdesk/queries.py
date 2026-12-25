@@ -242,7 +242,7 @@ def since(
 
     cond = " AND ".join(where)
     counts = db.q(
-        "SELECT app, kind, COUNT(*) AS alerts, SUM(count) AS posts, MAX(last_at) AS newest "
+        "SELECT app, kind, COUNT(*) AS alerts, MAX(last_at) AS newest "
         f"FROM alerts WHERE {cond} GROUP BY app, kind ORDER BY newest DESC, kind",
         args,
     )
@@ -251,7 +251,7 @@ def since(
     newest: dict[str, float] = {}
     for r in counts:
         totals[r["app"]] = totals.get(r["app"], 0) + int(r["alerts"])
-        kinds.setdefault(r["app"], {})[r["kind"]] = int(r["posts"])
+        kinds.setdefault(r["app"], {})[r["kind"]] = int(r["alerts"])
         newest.setdefault(r["app"], float(r["newest"]))
     grouped: dict[str, list[dict[str, Any]]] = {a: [] for a in totals}
     for r in db.q(
