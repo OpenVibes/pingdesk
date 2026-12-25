@@ -10,12 +10,15 @@ import threading
 import time
 from typing import Any
 
-from .db import DB, Conflict, Forbidden, Invalid, NotFound, TooMany, Unauthorized
+from .db import DB, Forbidden, Invalid, NotFound, TooMany, Unauthorized
 from .times import fmt_ts
 
 SESSION_PREFIX = "pds_"
 KEY_PREFIX = "pdk_"
 MIN_PASSWORD = 10
+TRIES_PER_ACCOUNT = 5  # from one address, so nobody elsewhere can lock the owner out
+TRIES_PER_ADDRESS = 20
+OWNER_ONLY = "Pingdesk has one owner, and this account isn't it."
 SCOPES = ("post", "sweep", "read", "full")
 APP_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
 
@@ -64,36 +67,36 @@ def check_password_rules(password: str) -> None:
 
 
 class Throttle:
-    """At most `limit` failures per key in `window` seconds."""
+    """Counts password tries per key in the last `window` seconds."""
 
-    def __init__(self, limit: int = 5, window: float = 600.0) -> None:
-        self.limit, self.window = limit, window
-        self._fails: dict[str, list[float]] = {}
+    def __init__(self, window: float = 600.0) -> None:
+        self.window = window
+        self._tries: dict[str, list[float]] = {}
         self._lock = threading.Lock()
 
-    def check(self, key: str) -> None:
+    def take(self, limits: dict[str, int]) -> None:
+        """Count one try against every key, or refuse it when any key has reached its limit."""
         with self._lock:
             now = time.time()
-            self._fails[key] = [t for t in self._fails.get(key, []) if now - t < self.window]
-            if len(self._fails[key]) >= self.limit:
+            recent = {k: [t for t in ts if now - t < self.window] for k, ts in self._tries.items()}
+            self._tries = {k: ts for k, ts in recent.items() if ts}
+            if any(len(self._tries.get(k, [])) >= limit for k, limit in limits.items()):
                 raise TooMany("Too many tries. Wait a few minutes and try again.")
+            for k in limits:
+                self._tries.setdefault(k, []).append(now)
 
-    def fail(self, key: str) -> None:
+    def reset(self, *keys: str) -> None:
         with self._lock:
-            self._fails.setdefault(key, []).append(time.time())
-
-    def reset(self, key: str) -> None:
-        with self._lock:
-            self._fails.pop(key, None)
+            for k in keys:
+                self._tries.pop(k, None)
 
 
 class Auth:
-    def __init__(self, db: DB, registration: str = "closed", session_days: int = 30, tz: str = "UTC") -> None:
+    def __init__(self, db: DB, session_days: int = 30, tz: str = "UTC") -> None:
         self.db = db
-        self.registration = registration
         self.session_days = session_days
         self.tz = tz
-        self.throttle = Throttle(limit=5, window=600.0)
+        self.throttle = Throttle(window=600.0)
         self._touch: dict[int, float] = {}
 
     def user_out(self, u: dict[str, Any], tz: str | None = None) -> dict[str, Any]:
@@ -121,7 +124,7 @@ class Auth:
         return bool(self.db.val("SELECT COUNT(*) FROM users", default=0))
 
     def registration_open(self) -> bool:
-        return not self.has_users() or self.registration == "open"
+        return not self.has_users()
 
     def get_user(self, user_id: int) -> dict[str, Any]:
         u = self.db.one("SELECT * FROM users WHERE id=?", (user_id,))
@@ -136,25 +139,24 @@ class Auth:
         email = normalize_email(email)
         check_password_rules(password)
         with self.db.tx():
-            first = not self.has_users()
-            if not first and self.registration != "open":
+            if self.has_users():
                 raise Forbidden("Sign-up is closed on this server.")
-            if self.find_user(email):
-                raise Conflict("An account with this email already exists.")
             uid = self.db.x(
                 "INSERT INTO users(email, name, pass_hash, role, created_at) VALUES(?,?,?,?,?)",
-                (email, (name or "").strip()[:80], hash_password(password), "owner" if first else "member", time.time()),
+                (email, (name or "").strip()[:80], hash_password(password), "owner", time.time()),
             ).lastrowid
         return self.get_user(int(uid))
 
-    def login(self, email: str, password: str) -> dict[str, Any]:
+    def login(self, email: str, password: str, address: str = "") -> dict[str, Any]:
         email = (email or "").strip().lower()
-        self.throttle.check(email)
+        by_account, by_address = f"login:{address}:{email}", f"address:{address}"
+        self.throttle.take({by_account: TRIES_PER_ACCOUNT, by_address: TRIES_PER_ADDRESS})
         u = self.find_user(email)
         if u is None or not verify_password(u.get("pass_hash"), password or ""):
-            self.throttle.fail(email)
             raise Unauthorized("Wrong email or password.")
-        self.throttle.reset(email)
+        self.throttle.reset(by_account, by_address)
+        if u["role"] != "owner":
+            raise Forbidden(OWNER_ONLY)
         return u
 
     def set_password(self, user_id: int, new_password: str, keep_token: int | None = None) -> None:
@@ -165,9 +167,8 @@ class Auth:
 
     def change_password(self, user_id: int, current: str, new_password: str, keep_token: int | None) -> None:
         u = self.get_user(user_id)
-        self.throttle.check(f"pw:{user_id}")
+        self.throttle.take({f"pw:{user_id}": TRIES_PER_ACCOUNT})
         if not verify_password(u.get("pass_hash"), current or ""):
-            self.throttle.fail(f"pw:{user_id}")
             raise Unauthorized("Your current password isn't right.")
         self.throttle.reset(f"pw:{user_id}")
         self.set_password(user_id, new_password, keep_token)
@@ -232,6 +233,12 @@ class Auth:
             exp = now + self.session_days * 86400 if t["kind"] == "session" else None
             self.db.x("UPDATE tokens SET last_used_at=?, expires_at=COALESCE(?, expires_at) WHERE id=?", (now, exp, t["id"]))
         return u, t
+
+    def still_valid(self, token_id: int) -> bool:
+        """Whether a token still exists, without counting as use of it."""
+        return bool(
+            self.db.val("SELECT 1 FROM tokens WHERE id=? AND (expires_at IS NULL OR expires_at > ?)", (token_id, time.time()))
+        )
 
     def revoke(self, user_id: int, token_id: int, kind: str | None = None) -> bool:
         return (

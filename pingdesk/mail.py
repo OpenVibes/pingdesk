@@ -1,4 +1,4 @@
-"""Optional Ping Mail link for `needs_me` alerts (exact 1-mail guarantee, stale-revision cancel, retries)."""
+"""Optional Ping Mail link for `needs_me` alerts (one mail per question, stale-revision cancel, retries)."""
 
 from __future__ import annotations
 
@@ -8,8 +8,10 @@ from typing import Any, Callable
 
 import httpx
 
+from .admin import validate_http_url, validate_secret
 from .config import Settings
-from .db import DB, Invalid, Vault
+from .db import DB, Vault
+from .outgoing import UNUSABLE, send_for_json
 from .times import one_line, origin_of
 
 log = logging.getLogger("pingdesk.mail")
@@ -31,6 +33,7 @@ class MailLink:
         self.clock = clock
         self.on_change = on_change
         self._lock = threading.Lock()
+        self._polled_up_to = 0  # alert id; each round of reply checks starts after it
 
     # ---------------------------------------------------------------- config
 
@@ -88,7 +91,8 @@ class MailLink:
         s = self.state()
         return (s["url"], s["key"]) if s["enabled"] and s["url"] and s["key"] else None
 
-    def save(self, patch: dict[str, Any]) -> dict[str, Any]:
+    def prepare(self, patch: dict[str, Any]) -> dict[str, Any]:
+        """Check a settings change and return the row to store. Call it outside a transaction: it uses the network."""
         cur = self.state()
         saved = self.db.meta("mail")
         key_enc = saved.get("key_enc") if isinstance(saved, dict) else self.vault.lock(cur["key"])
@@ -99,9 +103,7 @@ class MailLink:
         if "url" in patch and patch["url"] is not None:
             url = str(patch["url"]).strip().rstrip("/")
             if url:
-                new_origin = origin_of(url)
-                if not new_origin:
-                    raise Invalid("Ping Mail URL must start with http:// or https:// and include a host.")
+                url, new_origin = validate_http_url(url, "Ping Mail URL")
                 if old_origin and new_origin != old_origin:
                     origin_changed = True
             elif old_origin:
@@ -109,7 +111,7 @@ class MailLink:
 
         # Changing the mail origin clears any retained key unless a new key is supplied in this patch.
         if "key" in patch and patch["key"] is not None:
-            raw_key = str(patch["key"]).strip()
+            raw_key = validate_secret(str(patch["key"]), "The Ping Mail key")
             key_enc = self.vault.lock(raw_key) if raw_key else None
         elif origin_changed:
             key_enc = None
@@ -120,21 +122,17 @@ class MailLink:
             ok, error = self.health(url)
         elif not enabled:
             ok, error = None, ""
-        self.db.set_meta(
-            "mail",
-            {"enabled": enabled, "url": url, "key_enc": key_enc, "ok": ok, "error": error},
-        )
-        return self.public_state()
+        return {"enabled": enabled, "url": url, "key_enc": key_enc, "ok": ok, "error": error}
 
     @staticmethod
     def health(url: str) -> tuple[bool, str]:
         org = origin_of(url) or "Ping Mail"
         try:
-            r = httpx.get(url.rstrip("/") + "/api/v1/health", timeout=8.0, follow_redirects=False)
-            if r.status_code != 200 or not r.json().get("ok"):
-                return False, f"{org} answered HTTP {r.status_code}."
+            code, data = send_for_json("GET", url.rstrip("/") + "/api/v1/health", deadline=8.0)
+            if code != 200 or not data.get("ok"):
+                return False, f"{org} answered HTTP {code}."
             return True, ""
-        except (httpx.HTTPError, ValueError, AttributeError) as e:
+        except (httpx.HTTPError, httpx.InvalidURL, ValueError, AttributeError) as e:
             return False, f"Can't reach {org}: {type(e).__name__}."
 
     def test(self) -> dict[str, Any]:
@@ -232,33 +230,32 @@ class MailLink:
             err = ""
             permanent = False
             try:
-                resp = httpx.post(
-                    url + "/api/v1/mails",
-                    json=payload,
-                    timeout=15.0,
-                    follow_redirects=False,
-                    headers={"Authorization": f"Bearer {key}", "User-Agent": "Pingdesk/0.1"},
+                code, data = send_for_json(
+                    "POST", url + "/api/v1/mails", deadline=15.0, body=payload, headers={"Authorization": f"Bearer {key}"}
                 )
-                code = int(resp.status_code)
                 if 200 <= code < 300:
-                    data = resp.json()
                     mail_id = int((data.get("mail") or data)["id"])
                 elif 300 <= code < 400 or (400 <= code < 500 and code not in (408, 429)):
                     err = f"{org} rejected the request (HTTP {code})."
                     permanent = True
                 else:
                     err = f"{org} answered HTTP {code}."
+            except UNUSABLE as e:
+                err = f"The Ping Mail address or key can't be used ({type(e).__name__})."
+                permanent = True
             except (httpx.HTTPError, ValueError, KeyError, TypeError) as e:
                 err = f"Can't reach {org} ({type(e).__name__})."
 
             if mail_id is not None:
                 with self.db.tx():
-                    self.db.x(
+                    kept = self.db.x(
                         "UPDATE alerts SET mail_id=?, mail_sent_at=?, mail_status='sent', mail_error='', "
-                        "mail_due_at=NULL, updated_at=? WHERE id=?",
-                        (mail_id, now, now, alert_id),
-                    )
+                        "mail_due_at=NULL, updated_at=? WHERE id=? AND mail_revision IS ?",
+                        (mail_id, now, now, alert_id, row["mail_revision"]),
+                    ).rowcount
                 self._note_health(True)
+                if not kept:  # Reopened while the mail was on its way: it belongs to an older question.
+                    return False, None, ""
                 self.on_change({"type": "alert.needs_me", "id": alert_id, "app": row["app"], "kind": row["kind"]})
                 return True, mail_id, ""
 
@@ -268,8 +265,8 @@ class MailLink:
                 with self.db.tx():
                     self.db.x(
                         "UPDATE alerts SET mail_status='retry', mail_error=?, mail_tries=?, mail_due_at=?, "
-                        "updated_at=? WHERE id=?",
-                        (err[:500], tries + 1, next_due, now, alert_id),
+                        "updated_at=? WHERE id=? AND mail_revision IS ?",
+                        (err[:500], tries + 1, next_due, now, alert_id, row["mail_revision"]),
                     )
                 self._note_health(False, err)
                 return False, None, err
@@ -277,8 +274,8 @@ class MailLink:
             with self.db.tx():
                 self.db.x(
                     "UPDATE alerts SET mail_status='error', mail_error=?, mail_tries=?, mail_due_at=NULL, "
-                    "updated_at=? WHERE id=?",
-                    (err[:500], tries + 1, now, alert_id),
+                    "updated_at=? WHERE id=? AND mail_revision IS ?",
+                    (err[:500], tries + 1, now, alert_id, row["mail_revision"]),
                 )
             self._note_health(False, err)
             self.on_change({"type": "alert.needs_me", "id": alert_id, "app": row["app"], "kind": row["kind"]})
@@ -356,22 +353,19 @@ class MailLink:
             err = ""
             permanent = False
             try:
-                resp = httpx.post(
-                    url + "/api/v1/mails",
-                    json=payload,
-                    timeout=15.0,
-                    follow_redirects=False,
-                    headers={"Authorization": f"Bearer {key}", "User-Agent": "Pingdesk/0.1"},
+                code, data = send_for_json(
+                    "POST", url + "/api/v1/mails", deadline=15.0, body=payload, headers={"Authorization": f"Bearer {key}"}
                 )
-                code = int(resp.status_code)
                 if 200 <= code < 300:
-                    data = resp.json()
                     mail_id = int((data.get("mail") or data)["id"])
                 elif 300 <= code < 400 or (400 <= code < 500 and code not in (408, 429)):
                     err = f"{org} rejected the request (HTTP {code})."
                     permanent = True
                 else:
                     err = f"{org} answered HTTP {code}."
+            except UNUSABLE as e:
+                err = f"The Ping Mail address or key can't be used ({type(e).__name__})."
+                permanent = True
             except (httpx.HTTPError, ValueError, KeyError, TypeError) as e:
                 err = f"Can't reach {org} ({type(e).__name__})."
 
@@ -417,18 +411,20 @@ class MailLink:
         )
         sent = 0
         for row in due:
-            ok, _, _ = self.deliver_alert(int(row["id"]), public_url)
-            if ok:
-                sent += 1
+            ok, _, err = self.deliver_alert(int(row["id"]), public_url)
+            if err:
+                break  # Don't wait for a dead mail server once per mail; the rest go next round.
+            sent += int(ok)
         due_stuck = self.db.q(
             "SELECT id FROM alerts WHERE stuck_mail_sent_at IS NULL AND stuck_mail_status IN ('pending','retry') "
             "AND stuck_mail_due_at IS NOT NULL AND stuck_mail_due_at <= ? ORDER BY stuck_mail_due_at, id LIMIT 20",
             (now,),
         )
         for row in due_stuck:
-            ok, _, _ = self.deliver_stuck(int(row["id"]), public_url)
-            if ok:
-                sent += 1
+            ok, _, err = self.deliver_stuck(int(row["id"]), public_url)
+            if err:
+                break
+            sent += int(ok)
         return sent
 
     def poll_replies(self, on_reply: Callable[[int, str, int], None]) -> int:
@@ -438,26 +434,30 @@ class MailLink:
             return 0
         url, key = target
         cutoff = self.clock() - 7 * 86400.0
+        # `revision=mail_revision`: a reply only counts for the question its mail asked.
         waiting = self.db.q(
             "SELECT id, mail_id, revision FROM alerts "
-            "WHERE status='needs_me' AND mail_id IS NOT NULL AND mail_sent_at IS NOT NULL "
-            "AND answered_at IS NULL AND mail_sent_at >= ? ORDER BY mail_sent_at ASC LIMIT 20",
-            (cutoff,),
+            "WHERE status='needs_me' AND mail_id IS NOT NULL AND revision=mail_revision "
+            "AND answered_at IS NULL AND mail_sent_at >= ? ORDER BY id <= ?, id LIMIT 20",
+            (cutoff, self._polled_up_to),
         )
         applied = 0
         for row in waiting:
+            self._polled_up_to = int(row["id"])
             try:
-                resp = httpx.get(
+                code, data = send_for_json(
+                    "GET",
                     f"{url}/api/v1/mails/{int(row['mail_id'])}/replies",
+                    deadline=5.0,
                     params={"wait": 0},
-                    headers={"Authorization": f"Bearer {key}", "User-Agent": "Pingdesk/0.1"},
-                    timeout=5.0,
-                    follow_redirects=False,
+                    headers={"Authorization": f"Bearer {key}"},
                 )
-                if resp.status_code != 200:
+                if code != 200:
                     continue
-                replies = resp.json().get("replies") or []
-            except (httpx.HTTPError, ValueError, AttributeError):
+                replies = data.get("replies") or []
+            except (httpx.HTTPError, httpx.InvalidURL):
+                break  # The mail server is away; go on from here next time.
+            except (ValueError, AttributeError):
                 continue
             for m in replies:
                 if not isinstance(m, dict):

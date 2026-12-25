@@ -83,22 +83,22 @@ def test_rule2_folding_ordering_and_status_boundaries(env):
     r1 = c.post(
         "/api/v1/alerts",
         headers=auth(tok["renewloft"]),
-        json=alert_payload(key="renewloft:1", summary="newer v2", priority="normal", at="2026-12-25T09:01:00+05:30"),
+        json=alert_payload(key="renewloft:1", summary="newer v2", priority="normal", at="2025-12-25T09:01:00+05:30"),
     ).json()
     aid = r1["accepted"][0]["id"]
     clk.advance(60)
     r2 = c.post(
         "/api/v1/alerts",
         headers=auth(tok["renewloft"]),
-        json=alert_payload(key="renewloft:2", summary="older v1", priority="urgent", at="2026-12-25T09:00:00+05:30"),
+        json=alert_payload(key="renewloft:2", summary="older v1", priority="urgent", at="2025-12-25T09:00:00+05:30"),
     ).json()
     assert r2["accepted"][0] == {"key": "renewloft:2", "id": aid, "folded": True}
     al = c.get(f"/api/v1/alerts/{aid}", headers=auth(tok["read"])).json()["alert"]
     assert al["count"] == 2
     assert al["summary"] == "newer v2"
     assert al["priority"] == "urgent"
-    assert al["first_at"] == "2026-12-25T09:00:00+05:30"
-    assert al["last_at"] == "2026-12-25T09:01:00+05:30"
+    assert al["first_at"] == "2025-12-25T09:00:00+05:30"
+    assert al["last_at"] == "2025-12-25T09:01:00+05:30"
     assert al["revision"] == 2
 
     # Test B: claimed alert is NEVER folded into → creates a new open alert.
@@ -319,15 +319,16 @@ def test_rule7_needs_me_one_mail_retries_cancel_and_plaintext(env, stub_http: St
     assert mail_body["needs_reply"] is True
     assert "\r" not in mail_body["subject"] and "\n" not in mail_body["subject"]
 
-    # Second needs_me → 409; reopen + re-claim + needs_me → NEVER sends a second Ping Mail!
+    # Second needs_me → 409; reopen + re-claim + a new question → its own mail.
     assert c.post(f"/api/v1/alerts/{aid}/needs-me", headers=auth(tok["sweep"]),
                   json={"question": "again", "lease_id": cl["lease_id"]}).status_code == 409
     assert c.post(f"/api/v1/alerts/{aid}/reopen", headers=auth(tok["session"])).status_code == 200
     cl2 = c.post("/api/v1/alerts/claim", headers=auth(tok["sweep"]), json={}).json()["alerts"][0]
     nm2 = c.post(f"/api/v1/alerts/{aid}/needs-me", headers=auth(tok["sweep"]),
                  json={"question": "second ask", "lease_id": cl2["lease_id"]}).json()
-    assert nm2["mail_sent"] is False
-    assert len(stub_http.requests) == 1
+    assert nm2["mail_sent"] is True
+    assert len(stub_http.requests) == 2
+    assert stub_http.requests[1]["body"]["dedupe"] == f"pingdesk:alert:{aid}:q2"
 
     # Transient failure → queued retry → owner dismisses before retry → retry cancels with 0 extra sends (Critic #7)!
     stub_http.handler = lambda rec: (503, {}, {"detail": "down"}) if rec["path"].endswith("/mails") else (200, {}, {"ok": True})

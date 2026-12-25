@@ -25,6 +25,7 @@ READ_SCOPES = ("read", "sweep", "full")
 SWEEP_SCOPES = ("sweep", "full")
 POST_SCOPES = ("post", "sweep", "full")
 FULL_SCOPES = ("full",)
+KEEP_ALIVE_S = 20.0
 
 
 def _desk(request: Request) -> Desk:
@@ -130,7 +131,7 @@ def get_notify_py() -> PlainTextResponse:
 
 @router.post("/alerts")
 async def post_alerts(request: Request) -> dict[str, Any]:
-    ctx = need_scope(request, POST_SCOPES)
+    ctx = await asyncio.to_thread(need_scope, request, POST_SCOPES)
     try:
         body = await request.json()
     except Exception as e:
@@ -342,50 +343,50 @@ def list_webhooks(request: Request) -> dict[str, Any]:
 
 @router.post("/webhooks", status_code=201)
 def create_webhook(body: WebhookIn, request: Request) -> dict[str, Any]:
-    ctx = need_session(request, owner_only=True)
+    ctx = need_session(request)
     return _desk(request).create_webhook(ctx, body.model_dump())
 
 
 @router.patch("/webhooks/{webhook_id}")
 def patch_webhook(webhook_id: int, body: WebhookPatch, request: Request) -> dict[str, Any]:
-    ctx = need_session(request, owner_only=True)
+    ctx = need_session(request)
     return _desk(request).update_webhook(ctx, webhook_id, body.model_dump(exclude_unset=True))
 
 
 @router.delete("/webhooks/{webhook_id}")
 def delete_webhook(webhook_id: int, request: Request) -> dict[str, Any]:
-    ctx = need_session(request, owner_only=True)
+    ctx = need_session(request)
     return _desk(request).delete_webhook(ctx, webhook_id)
 
 
 @router.post("/webhooks/{webhook_id}/test")
 def test_webhook(webhook_id: int, request: Request) -> dict[str, Any]:
-    need_session(request, owner_only=True)
+    need_session(request)
     return _desk(request).test_webhook(webhook_id)
 
 
 @router.get("/webhooks/{webhook_id}/deliveries")
 def list_deliveries(webhook_id: int, request: Request, limit: int = 30) -> dict[str, Any]:
-    need_session(request, owner_only=True)
+    need_session(request)
     return _desk(request).list_deliveries(webhook_id, limit)
 
 
 @router.get("/settings")
 def get_settings(request: Request) -> dict[str, Any]:
-    need_session(request, owner_only=True)
+    need_session(request)
     return _desk(request).get_settings()
 
 
 @router.patch("/settings")
 def patch_settings(body: SettingsPatch, request: Request) -> dict[str, Any]:
-    ctx = need_session(request, owner_only=True)
+    ctx = need_session(request)
     patch = body.model_dump(exclude_unset=True)
     return _desk(request).patch_settings(ctx, patch)
 
 
 @router.post("/settings/mail/test")
 def test_mail(request: Request) -> dict[str, Any]:
-    need_session(request, owner_only=True)
+    need_session(request)
     return _desk(request).mail.test()
 
 
@@ -394,7 +395,9 @@ def test_mail(request: Request) -> dict[str, Any]:
 
 @router.get("/stream")
 async def stream(request: Request) -> StreamingResponse:
-    need_scope(request, READ_SCOPES)
+    ctx = await asyncio.to_thread(need_scope, request, READ_SCOPES)
+    token_id = int(ctx.token["id"])
+    still_valid = request.app.state.auth.still_valid
     bus = request.app.state.bus
     desk = _desk(request)
     q = bus.subscribe()
@@ -416,10 +419,13 @@ async def stream(request: Request) -> StreamingResponse:
                 if await request.is_disconnected():
                     break
                 try:
-                    ev = await asyncio.wait_for(q.get(), timeout=20.0)
-                    yield f"data: {json.dumps(ev, separators=(',', ':'))}\n\n"
+                    ev = await asyncio.wait_for(q.get(), timeout=KEEP_ALIVE_S)
+                    frame = f"data: {json.dumps(ev, separators=(',', ':'))}\n\n"
                 except asyncio.TimeoutError:
-                    yield ": ping\n\n"
+                    frame = ": ping\n\n"
+                if not await asyncio.to_thread(still_valid, token_id):
+                    break
+                yield frame
         finally:
             bus.unsubscribe(q)
 

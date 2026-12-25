@@ -3,8 +3,15 @@
 from __future__ import annotations
 
 import argparse
+from pathlib import Path
 import secrets
 import sys
+
+
+def _bad_data(folder: Path, e: Exception) -> int:
+    why = e.strerror if isinstance(e, OSError) and e.strerror else str(e)
+    print(f"Can't use the data folder {folder} ({why}). Set PINGDESK_DATA to a folder you can write to.", file=sys.stderr)
+    return 1
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -29,6 +36,8 @@ def main(argv: list[str] | None = None) -> int:
     rp.add_argument("--email", required=True)
 
     a = p.parse_args(argv)
+    from sqlite3 import DatabaseError
+
     from .config import Settings
 
     if a.cmd == "serve":
@@ -37,8 +46,12 @@ def main(argv: list[str] | None = None) -> int:
         from .app import create_app
 
         st = Settings.from_env()
+        try:
+            app = create_app(st)
+        except (OSError, DatabaseError, ValueError) as e:
+            return _bad_data(st.data, e)
         uvicorn.run(
-            create_app(st),
+            app,
             host=a.host or st.bind,
             port=a.port or st.port,
             proxy_headers=False,
@@ -55,8 +68,11 @@ def main(argv: list[str] | None = None) -> int:
     from .db import DB
 
     st = Settings.from_env()
-    st.data.mkdir(parents=True, exist_ok=True)
-    auth = Auth(DB(st.data / "pingdesk.db"), st.registration, st.session_days, st.tz)
+    try:
+        st.data.mkdir(parents=True, exist_ok=True)
+        auth = Auth(DB(st.data / "pingdesk.db"), st.session_days, st.tz)
+    except (OSError, DatabaseError) as e:
+        return _bad_data(st.data, e)
     user = auth.find_user(a.email)
     if not user:
         print(f"No account with the email {a.email}.", file=sys.stderr)

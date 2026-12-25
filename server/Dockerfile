@@ -12,5 +12,5 @@ RUN pip install --no-cache-dir --no-deps . \
 USER pingdesk
 EXPOSE 8650
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s \
-  CMD python -c "import os,urllib.request;urllib.request.urlopen('http://127.0.0.1:%s/api/v1/health' % os.environ.get('PINGDESK_PORT','8650'))"
+  CMD python -c "import os,urllib.request;b=os.environ.get('PINGDESK_BIND','0.0.0.0');urllib.request.urlopen('http://%s:%s/api/v1/health' % ('127.0.0.1' if b=='0.0.0.0' else b, os.environ.get('PINGDESK_PORT','8650')))"
 CMD ["pingdesk", "serve"]

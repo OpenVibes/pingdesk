@@ -7,6 +7,7 @@ from typing import Any
 
 from fastapi import Request
 
+from .auth import OWNER_ONLY
 from .db import Forbidden, Unauthorized
 
 COOKIE = "pds"
@@ -54,23 +55,23 @@ class Ctx:
         return "me" if self.is_session else "agent"
 
 
-def current(request: Request) -> Ctx:
+def current(request: Request, *, owner_only: bool = True) -> Ctx:
     h = request.headers.get("authorization", "")
     bearer = h[7:].strip() if h.lower().startswith("bearer ") else None
     raw = bearer or request.cookies.get(COOKIE)
     got = request.app.state.auth.check(raw)
     if not got:
         raise Unauthorized("Sign in first.")
-    via = "api" if bearer is not None else "web"
-    return Ctx(user=got[0], token=got[1], via=via)
+    c = Ctx(user=got[0], token=got[1], via="api" if bearer is not None else "web")
+    if owner_only and not c.is_owner:
+        raise Forbidden(OWNER_ONLY)
+    return c
 
 
-def need_session(request: Request, *, owner_only: bool = False) -> Ctx:
-    c = current(request)
+def need_session(request: Request, *, owner_only: bool = True) -> Ctx:
+    c = current(request, owner_only=owner_only)
     if not c.is_session:
         raise Forbidden("This action requires a signed-in browser session.")
-    if owner_only and not c.is_owner:
-        raise Forbidden("Only the server owner can do this.")
     return c
 
 

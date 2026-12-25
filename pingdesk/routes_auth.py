@@ -71,13 +71,14 @@ def register(body: RegisterIn, request: Request, response: Response) -> dict[str
 
 @router.post("/auth/login")
 def login(body: LoginIn, request: Request, response: Response) -> dict[str, Any]:
-    user = _auth(request).login(body.email, body.password)
+    address = request.client.host if request.client else ""
+    user = _auth(request).login(body.email, body.password, address)
     return _session(request, response, user, body.device)
 
 
 @router.post("/auth/logout")
 def logout(request: Request, response: Response) -> dict[str, Any]:
-    c = need_session(request)
+    c = need_session(request, owner_only=False)
     _auth(request).revoke(c.uid, c.token["id"])
     response.delete_cookie(COOKIE, path="/")
     return {"ok": True}

@@ -34,7 +34,10 @@ def parse_iso(value: Any, tz: str = "UTC") -> float:
     if not s:
         raise Invalid("Timestamp is required.")
     if _DATE_RE.match(s):
-        d = date.fromisoformat(s)
+        try:
+            d = date.fromisoformat(s)
+        except ValueError as e:
+            raise Invalid(f"Invalid date {s!r}.") from e
         return datetime.combine(d, dt_time.min, tzinfo=zone(tz)).timestamp()
     try:
         dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
@@ -99,11 +102,14 @@ def parse_bound(value: str | None, *, end: bool, tz: str, now: float) -> float |
 
 def origin_of(url: str) -> str:
     """Return scheme://host[:port] with no credentials, path, or query."""
-    p = urllib.parse.urlsplit((url or "").strip())
+    try:
+        p = urllib.parse.urlsplit((url or "").strip())
+        port = f":{p.port}" if p.port else ""
+    except ValueError:
+        return ""
     if p.scheme not in ("http", "https") or not p.hostname:
         return ""
     host = f"[{p.hostname}]" if ":" in p.hostname else p.hostname
-    port = f":{p.port}" if p.port else ""
     return f"{p.scheme}://{host}{port}"
 
 

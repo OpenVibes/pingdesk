@@ -13,7 +13,7 @@ import uuid
 
 from cryptography.fernet import Fernet, InvalidToken
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS schema_version(version INTEGER NOT NULL);
@@ -119,6 +119,7 @@ CREATE TABLE IF NOT EXISTS alert_keys(
   PRIMARY KEY(dedup_scope, key)
 );
 CREATE INDEX IF NOT EXISTS idx_alert_keys_seen ON alert_keys(seen_at);
+CREATE INDEX IF NOT EXISTS idx_alert_keys_alert ON alert_keys(alert_id);
 
 CREATE VIRTUAL TABLE IF NOT EXISTS alerts_fts USING fts5(
   summary, object, kind, note, question,

@@ -30,7 +30,7 @@ PINGDESK_DATA=./data PINGDESK_PORT=8650 .venv/bin/pingdesk serve
 Surfaces:
 - `/` — landing page
 - `/app/` — web app (desktop & phone)
-- `/api/v1/...` — versioned REST API (`/api/v1/health` health check, `/api/docs` OpenAPI)
+- `/api/v1/...` — versioned REST API (`/api/v1/health` health check, `/api/openapi.json` describes every route)
 - `/mcp` — MCP streamable HTTP (`Bearer pdk_…`)
 - `/notify.py` — standalone stdlib sender helper copied into sending apps
 
@@ -42,6 +42,8 @@ Pingdesk speaks plain HTTP and is designed to stay strictly on a private network
 cp server/.env.example server/.env
 server/deploy.sh my-server
 ```
+
+Fill in `server/.env` first: `deploy.sh` sends it to the server and replaces the one there. Without a local `server/.env` the server keeps its own; with none at all it runs with the defaults (UTC, open to every network the server is in).
 
 ## CLI
 

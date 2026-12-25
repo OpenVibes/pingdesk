@@ -21,6 +21,7 @@ from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from . import NAME, __version__
+from .auth import OWNER_ONLY
 from .core import Desk
 from .db import AppError
 from .deps import Ctx
@@ -264,11 +265,15 @@ class McpAuth:
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         headers = {k.decode("latin1").lower(): v.decode("latin1") for k, v in scope.get("headers", [])}
         h = headers.get("authorization", "")
-        got = self.fastapi_app.state.auth.check(h[7:].strip()) if h.lower().startswith("bearer ") else None
+        bearer = h[7:].strip() if h.lower().startswith("bearer ") else None
+        got = await asyncio.to_thread(self.fastapi_app.state.auth.check, bearer)
         if not got or got[1]["kind"] != "key":
             await JSONResponse({"detail": "Send a pdk_ API key as a bearer token."}, status_code=401)(scope, receive, send)
             return
         ctx = Ctx(user=got[0], token=got[1], via="mcp")
+        if not ctx.is_owner:
+            await JSONResponse({"detail": OWNER_ONLY}, status_code=403)(scope, receive, send)
+            return
         if ctx.scope == "post":
             await JSONResponse({"detail": "Keys with scope 'post' cannot access MCP."}, status_code=403)(scope, receive, send)
             return

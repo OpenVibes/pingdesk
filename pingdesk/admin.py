@@ -7,6 +7,8 @@ import json
 import re
 from typing import Any
 
+import httpx
+
 from .db import DB, Invalid, NotFound, Vault, jload
 from .deps import Ctx
 from .times import fmt_ts, origin_of, parse_bound, zone
@@ -46,7 +48,21 @@ def validate_http_url(url: str, label: str = "URL") -> tuple[str, str]:
     org = origin_of(u)
     if not org:
         raise Invalid(f"{label} must start with http:// or https:// and include a host.")
+    try:
+        usable = not any(ch.isspace() for ch in u) and bool(httpx.URL(u).host)
+    except (httpx.InvalidURL, ValueError):
+        usable = False
+    if not usable:
+        raise Invalid(f"{label} has a space or a character that addresses can't hold. Paste it again.")
     return u, org
+
+
+def validate_secret(value: str, label: str) -> str:
+    """Tokens travel in an HTTP header, which only holds plain ASCII."""
+    v = (value or "").strip()
+    if any(not "!" <= ch <= "~" for ch in v):
+        raise Invalid(f"{label} has a space or a character that can't be sent, such as a long dash. Paste it again.")
+    return v
 
 
 def encode_cursor(ts_val: float, row_id: int) -> str:
@@ -358,7 +374,7 @@ def create_or_update_webhook(
     token_last4 = existing["token_last4"] if existing else ""
 
     if "bearer_token" in data and data["bearer_token"] is not None:
-        raw_tok = str(data["bearer_token"]).strip()
+        raw_tok = validate_secret(str(data["bearer_token"]), "The bearer token")
         if raw_tok == "":
             token_enc, token_last4 = None, ""
         else:

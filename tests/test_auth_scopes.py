@@ -15,7 +15,7 @@ from .conftest import alert_payload, auth
 def test_registration_closes_and_password_min_10(tmp_path: Path):
     app = create_app(Settings(data=tmp_path / "d", run_background=False))
     with TestClient(app) as c:
-        assert c.get("/api/v1/health").json() == {"app": "pingdesk", "version": "0.1.0", "ok": True}
+        assert c.get("/api/v1/health").json() == {"app": "pingdesk", "version": "0.1.1", "ok": True}
         assert c.get("/api/v1/auth/state").json() == {"needs_owner": True, "registration_open": True}
 
         # Short password (<10 chars) rejected.
@@ -45,7 +45,7 @@ def test_login_throttle_and_cookie_csrf(env):
     assert r6.status_code == 429
 
     # Reset throttle, log in with cookie, verify CSRF header required for cookie writes.
-    env["app"].state.auth.throttle.reset("you@example.com")
+    env["app"].state.auth.throttle.reset("login:testclient:you@example.com")
     ok = c.post("/api/v1/auth/login", json={"email": "you@example.com", "password": "strong-password-1"})
     assert ok.status_code == 200
     assert "pds" in c.cookies

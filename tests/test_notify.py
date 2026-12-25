@@ -6,6 +6,7 @@ import ast
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
+import re
 import sqlite3
 import sys
 import threading
@@ -165,7 +166,7 @@ def test_transactional_commit_and_rollback(tmp_path: Path, stub: _StubCenter):
     assert req["path"] == "/api/v1/alerts"
     assert req["auth"] == "Bearer pdk_test123"
     alert = req["body"]["alerts"][0]
-    assert alert["key"] == f"renewloft:{oid}"
+    assert re.fullmatch(rf"renewloft:{oid}:\d{{13}}", alert["key"])
     assert alert["app"] == "renewloft"
     assert alert["kind"] == "renewloft.entry.created"
     assert alert["summary"] == "Claude Max renewed monthly"
@@ -192,15 +193,15 @@ def test_rejected_dropped_never_retried(tmp_path: Path, stub: _StubCenter):
     db = _make_db(tmp_path)
     n = Notifier("katori", db, url=stub.url, key="pdk_test")
     with sqlite3.connect(db) as c:
-        id1 = n.enqueue(c, kind="katori.meal.created", object="meal:1", summary="good",
-                        actor={"type": "me", "name": "web", "via": "web"}, needs="agent")
-        id2 = n.enqueue(c, kind="katori.meal.created", object="meal:2", summary="bad",
-                        actor={"type": "me", "name": "web", "via": "web"}, needs="agent")
+        n.enqueue(c, kind="katori.meal.created", object="meal:1", summary="good",
+                  actor={"type": "me", "name": "web", "via": "web"}, needs="agent")
+        n.enqueue(c, kind="katori.meal.created", object="meal:2", summary="bad",
+                  actor={"type": "me", "name": "web", "via": "web"}, needs="agent")
 
     def handler(rec: dict[str, Any]):
         return 200, {}, {
-            "accepted": [{"key": f"katori:{id1}", "id": 10, "folded": False}],
-            "rejected": [{"key": f"katori:{id2}", "error": "invalid kind"}],
+            "accepted": [{"key": rec["body"]["alerts"][0]["key"], "id": 10, "folded": False}],
+            "rejected": [{"key": rec["body"]["alerts"][1]["key"], "error": "invalid kind"}],
         }
 
     stub.handler_fn = handler
@@ -268,7 +269,8 @@ def test_center_down_retains_and_retries_then_delivers(tmp_path: Path, stub: _St
     stub.handler_fn = None
     assert n.flush_once() == {"sent": 1, "rejected": 0, "retry": 0}
     assert n.stats()["pending"] == 0
-    assert stub.requests[-1]["body"]["alerts"][0]["key"] == f"renewloft:{oid}"
+    keys = {r["body"]["alerts"][0]["key"] for r in stub.requests}
+    assert len(keys) == 1 and keys.pop().startswith(f"renewloft:{oid}:")
 
 
 def test_redirect_refused_never_leaks_key(tmp_path: Path, stub: _StubCenter):
@@ -322,3 +324,49 @@ def test_background_thread_delivers_on_wake(tmp_path: Path, stub: _StubCenter):
         assert stub.requests[0]["body"]["alerts"][0]["summary"] == "oatmeal"
     finally:
         n.stop()
+
+
+def _owner_row(n: Notifier, db: Path, summary: str) -> None:
+    with sqlite3.connect(db) as c:
+        n.enqueue(c, kind="entry.created", object="", summary=summary,
+                  actor={"type": "me", "name": "phone", "via": "phone"}, needs="agent")
+
+
+def test_restored_or_second_database_never_reuses_a_key(tmp_path: Path, stub: _StubCenter):
+    for i in range(2):
+        folder = tmp_path / str(i)
+        folder.mkdir()
+        db = _make_db(folder)
+        n = Notifier("renewloft", db, url=stub.url, key="pdk_test")
+        _owner_row(n, db, f"copy {i}")
+        assert n.flush_once()["sent"] == 1
+        time.sleep(0.01)
+    keys = [r["body"]["alerts"][0]["key"] for r in stub.requests]
+    assert len(set(keys)) == 2
+
+
+def test_rows_waiting_from_the_old_version_are_sent_with_the_new_key(tmp_path: Path, stub: _StubCenter):
+    """The table as the first version made it, with a row that was already tried twice."""
+    db = tmp_path / "old.sqlite"
+    with sqlite3.connect(db) as c:
+        c.executescript(
+            "CREATE TABLE notify_outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, payload TEXT NOT NULL, "
+            "created_at REAL NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, next_try_at REAL NOT NULL, "
+            "status TEXT NOT NULL DEFAULT 'pending', last_error TEXT NOT NULL DEFAULT '');"
+        )
+        c.execute(
+            "INSERT INTO notify_outbox(id, payload, created_at, attempts, next_try_at) VALUES(7, ?, 1766640000.25, 2, 0)",
+            (json.dumps({"app": "renewloft", "summary": "waiting"}),),
+        )
+    n = Notifier("renewloft", db, url=stub.url, key="pdk_test")
+    assert n.flush_once() == {"sent": 1, "rejected": 0, "retry": 0}
+    sent = stub.requests[0]["body"]["alerts"][0]
+    assert sent["key"] == "renewloft:7:1766640000250" and sent["summary"] == "waiting"
+
+
+def test_half_an_emoji_never_breaks_the_apps_own_save(tmp_path: Path, stub: _StubCenter):
+    db = _make_db(tmp_path)
+    n = Notifier("renewloft", db, url=stub.url, key="pdk_test")
+    _owner_row(n, db, "cut \ud83d and whole \U0001f600")
+    assert n.flush_once()["sent"] == 1
+    assert stub.requests[0]["body"]["alerts"][0]["summary"] == "cut \ufffd and whole \U0001f600"

@@ -45,6 +45,13 @@ PLACEHOLDER = f"""<!doctype html><meta charset="utf-8"><title>{NAME}</title>
 </body>"""
 
 
+DOCS = f"""<!doctype html><meta charset="utf-8"><title>{NAME} API</title>
+<body style="font:16px/1.5 system-ui,sans-serif;background:#F4F0E7;color:#1C1A17;margin:12vh auto;max-width:34rem;padding:0 1.25rem">
+<h1 style="margin:0 0 .5rem">{NAME} API</h1>
+<p>Every route is described in <a href="/api/openapi.json" style="color:#7A2E4D">/api/openapi.json</a>. Open that address in any OpenAPI viewer or API client.</p>
+</body>"""
+
+
 class Site(StaticFiles):
     """Serves static files from `directory` when present; shows a plain placeholder otherwise without creating folders."""
 
@@ -68,7 +75,7 @@ async def _worker(app: FastAPI, wake_event: asyncio.Event) -> None:
     desk: Desk = app.state.desk
     while True:
         try:
-            await asyncio.to_thread(desk.run_tick)
+            await asyncio.to_thread(desk.run_tick, wait=False)
         except Exception:  # noqa: BLE001
             log.exception("Background tick failed")
         wake_event.clear()
@@ -83,7 +90,7 @@ def create_app(settings: Settings | None = None, *, clock: Callable[[], float] |
     vault = Vault(settings.data)
     bus = Bus()
     desk = Desk(db, bus, vault, settings, clock=clock)
-    auth = Auth(db, settings.registration, settings.session_days, settings.tz)
+    auth = Auth(db, settings.session_days, settings.tz)
 
     @asynccontextmanager
     async def lifespan(a: FastAPI) -> AsyncIterator[None]:
@@ -112,7 +119,7 @@ def create_app(settings: Settings | None = None, *, clock: Callable[[], float] |
     app = FastAPI(
         title=NAME,
         version=__version__,
-        docs_url="/api/docs",
+        docs_url=None,
         redoc_url=None,
         openapi_url="/api/openapi.json",
         lifespan=lifespan,
@@ -165,15 +172,17 @@ def create_app(settings: Settings | None = None, *, clock: Callable[[], float] |
         r.headers.setdefault("Referrer-Policy", "no-referrer")
         if not request.url.path.startswith("/api/"):
             r.headers.setdefault("Cache-Control", "no-cache")
-        if (r.headers.get("content-type") or "").lower().startswith("text/html") and not request.url.path.startswith(
-            "/api/docs"
-        ):
+        if (r.headers.get("content-type") or "").lower().startswith("text/html"):
             r.headers.setdefault("Content-Security-Policy", HTML_CSP)
         return r
 
     @app.get("/api/v1/health")
     def health() -> dict[str, object]:
         return {"app": SLUG, "version": __version__, "ok": True}
+
+    @app.get("/api/docs", include_in_schema=False)
+    def docs() -> HTMLResponse:
+        return HTMLResponse(DOCS)
 
     @app.get("/app", include_in_schema=False)
     def app_redirect() -> RedirectResponse:

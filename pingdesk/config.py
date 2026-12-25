@@ -13,7 +13,6 @@ class Settings:
     bind: str = "0.0.0.0"
     port: int = 8650
     tz: str = "UTC"
-    registration: str = "closed"
     session_days: int = 30
     fold_seconds: int = 600
     lease_seconds: int = 900
@@ -33,7 +32,6 @@ class Settings:
             bind=e("PINGDESK_BIND", "0.0.0.0").strip(),
             port=int(e("PINGDESK_PORT", "8650")),
             tz=e("PINGDESK_TZ", "UTC").strip() or "UTC",
-            registration=e("PINGDESK_REGISTRATION", "closed").strip().lower(),
             session_days=max(1, int(e("PINGDESK_SESSION_DAYS", "30"))),
             fold_seconds=max(0, int(e("PINGDESK_FOLD_SECONDS", "600"))),
             lease_seconds=max(60, min(3600, int(e("PINGDESK_LEASE_SECONDS", "900")))),

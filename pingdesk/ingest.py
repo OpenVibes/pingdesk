@@ -22,6 +22,10 @@ PRIORITIES = ("urgent", "normal", "low")
 def validate_alert(raw: Any, ctx: Ctx, tz: str, now: float) -> tuple[str, str, dict[str, Any]]:
     if not isinstance(raw, dict):
         raise Invalid("Alert must be a JSON object.")
+    try:
+        jdump(raw).encode("utf-8")
+    except (ValueError, RecursionError) as e:
+        raise Invalid("The alert holds text that can't be stored, such as half an emoji.") from e
     key = str(raw.get("key") or "").strip()
     if not KEY_RE.match(key):
         raise Invalid("key is required (1–128 non-whitespace chars).")
@@ -74,10 +78,11 @@ def validate_alert(raw: Any, ctx: Ctx, tz: str, now: float) -> tuple[str, str, d
         if len(encoded.encode("utf-8")) > 4096:
             raise Invalid("fetch must be at most 4 KB.")
         fetch_json = encoded
-    at_ts = parse_iso(raw["at"], tz) if raw.get("at") not in (None, "") else now
+    # A sender's clock may run ahead; a time in the future would hide every later change.
+    at_ts = min(parse_iso(raw["at"], tz), now) if raw.get("at") not in (None, "") else now
 
-    # Only an owner session or a post key pinned to `app` may submit owner work;
-    # other keys are isolated under `key:<id>` and forced to non-owner actor + info.
+    # Only an owner session or a post key pinned to `app` may speak for the owner. Other keys are isolated
+    # under `key:<id>` as an agent, so their work stays `info` unless the playbook allows agent actors.
     trusted_app_sender = ctx.is_session or (ctx.scope == "post" and ctx.app_scope == app)
     if trusted_app_sender:
         dedup_scope = f"app:{app}"
@@ -86,7 +91,6 @@ def validate_alert(raw: Any, ctx: Ctx, tz: str, now: float) -> tuple[str, str, d
         atype = "agent"
         aname = ctx.actor_name[:60]
         avia = ctx.via if ctx.via in ACTOR_VIAS else "api"
-        needs = "info"
 
     return dedup_scope, key, {
         "key": key,
@@ -125,6 +129,7 @@ def ingest_batch(
     with db.tx():
         for raw in items:
             raw_key = str(raw.get("key") or "").strip() if isinstance(raw, dict) else ""
+            raw_key = raw_key.encode("utf-8", "replace").decode("utf-8")
             raw_app = str(raw.get("app") or "").strip().lower() if isinstance(raw, dict) else ""
             try:
                 dedup_scope, key, a = validate_alert(raw, ctx, tz, now)
@@ -157,11 +162,13 @@ def ingest_batch(
             folded_row: dict[str, Any] | None = None
             if a["object"] and fold_s > 0:
                 cand = db.one(
-                    "SELECT * FROM alerts WHERE app=? AND object=? AND kind=? AND needs=? "
+                    "SELECT * FROM alerts a WHERE app=? AND object=? AND kind=? AND needs=? AND last_seen_at >= ? "
+                    "AND EXISTS (SELECT 1 FROM alert_keys k WHERE k.alert_id=a.id AND k.dedup_scope=? AND k.folded=0) "
                     "ORDER BY last_seen_at DESC, id DESC LIMIT 1",
-                    (a["app"], a["object"], a["kind"], eff_needs),
+                    (a["app"], a["object"], a["kind"], eff_needs, now - fold_s, dedup_scope),
                 )
-                if cand and cand["status"] == target_status and (now - float(cand["last_seen_at"])) <= fold_s:
+                # An answered alert keeps its own text: the owner's answer belongs to that request only.
+                if cand and cand["status"] == target_status and cand["answered_at"] is None:
                     folded_row = cand
 
             if folded_row is not None:
@@ -169,8 +176,9 @@ def ingest_batch(
                 old_prio = folded_row["priority"]
                 new_prio = a["priority"] if PRIORITY_RANK[a["priority"]] > PRIORITY_RANK[old_prio] else old_prio
                 new_first = min(float(folded_row["first_at"]), a["at"])
-                new_last = max(float(folded_row["last_at"]), a["at"])
-                is_newer = a["at"] >= float(folded_row["last_at"])
+                old_last = min(float(folded_row["last_at"]), float(folded_row["last_seen_at"]))
+                new_last = max(old_last, a["at"])
+                is_newer = a["at"] >= old_last
                 summary = a["summary"] if is_newer else folded_row["summary"]
                 atype = a["actor_type"] if is_newer else folded_row["actor_type"]
                 aname = a["actor_name"] if is_newer else folded_row["actor_name"]

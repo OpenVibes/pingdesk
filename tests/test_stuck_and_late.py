@@ -121,6 +121,7 @@ def test_stuck_via_mixed_expiries_and_reset_via_reopen_or_owner_fold(env, stub_h
     ov = c.get("/api/v1/overview", headers=auth(tok["read"])).json()
     assert ov["stuck_total"] == 1
     assert ov["stuck"][0]["reason"] == "Lease expired without response."
+    env["app"].state.desk.run_tick()  # Reads never wait for the mail server; the background round sends it.
     assert len([r for r in stub_http.requests if r["path"].endswith("/api/v1/mails")]) == 1
 
     # Owner taps Reopen on stuck open alert → resets counters & stuck to 0; claim_alerts picks it up again.

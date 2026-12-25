@@ -10,11 +10,14 @@ import httpx
 
 from .config import Settings
 from .db import DB, Vault, jdump, jload
+from .outgoing import UNUSABLE, send
 
 log = logging.getLogger("pingdesk.webhooks")
 
 PRIORITY_RANK = {"low": 0, "normal": 1, "urgent": 2}
 RETRY_DELAYS = (15.0, 60.0, 300.0, 900.0)
+DEADLINE_S = 15.0
+MAX_IN_A_ROW = 30
 
 
 def webhook_matches(wh_kind: str, alert_app: str, alert_kind: str, min_priority: str, alert_priority: str) -> bool:
@@ -65,6 +68,7 @@ class WebhookRunner:
         self.clock = clock
         self.on_change = on_change
         self._lock = threading.Lock()
+        self._busy: set[int] = set()
 
     def enqueue_for_alert(self, alert: dict[str, Any], public_url: str, *, allow_refire: bool = False) -> list[int]:
         """Must run inside an active DB transaction. Never enqueues for non-open or stuck alerts."""
@@ -105,29 +109,53 @@ class WebhookRunner:
             made.append(did)
         return made
 
-    def process_due(self) -> int:
+    def process_due(self, *, wait: bool = True) -> None:
+        """Send what is due: webhooks side by side, one request at a time for each of them."""
         if self.settings.demo:
-            return 0
-        with self._lock:
-            now = self.clock()
-            due = self.db.q(
-                "SELECT d.*, w.origin AS wh_origin, w.url_enc AS wh_url_enc, w.token_enc AS wh_token_enc, "
-                "w.enabled AS wh_enabled, a.status AS alert_status, a.stuck AS alert_stuck "
-                "FROM webhook_deliveries d "
-                "JOIN webhooks w ON w.id = d.webhook_id "
-                "JOIN alerts a ON a.id = d.alert_id "
-                "WHERE d.status='pending' AND d.next_try_at IS NOT NULL AND d.next_try_at <= ? "
-                "ORDER BY d.next_try_at, d.id LIMIT 30",
-                (now,),
-            )
-            handled = 0
-            for d in due:
+            return
+        due = self.db.q(
+            "SELECT DISTINCT webhook_id FROM webhook_deliveries "
+            "WHERE status='pending' AND next_try_at IS NOT NULL AND next_try_at <= ?",
+            (self.clock(),),
+        )
+        started: list[threading.Thread] = []
+        for r in due:
+            wid = int(r["webhook_id"])
+            with self._lock:
+                if wid in self._busy:
+                    continue
+                self._busy.add(wid)
+            th = threading.Thread(target=self._drain, args=(wid,), name=f"webhook-{wid}", daemon=True)
+            th.start()
+            started.append(th)
+        if wait:
+            for th in started:
+                th.join()
+
+    def _drain(self, webhook_id: int) -> None:
+        try:
+            for _ in range(MAX_IN_A_ROW):
+                d = self.db.one(
+                    "SELECT d.*, w.origin AS wh_origin, w.url_enc AS wh_url_enc, w.token_enc AS wh_token_enc, "
+                    "w.enabled AS wh_enabled, a.status AS alert_status, a.stuck AS alert_stuck "
+                    "FROM webhook_deliveries d "
+                    "JOIN webhooks w ON w.id = d.webhook_id "
+                    "JOIN alerts a ON a.id = d.alert_id "
+                    "WHERE d.webhook_id=? AND d.status='pending' AND d.next_try_at IS NOT NULL AND d.next_try_at <= ? "
+                    "ORDER BY d.next_try_at, d.id LIMIT 1",
+                    (webhook_id, self.clock()),
+                )
+                if d is None:
+                    return
                 self._deliver_one(d)
-                handled += 1
-            return handled
+        except Exception:  # noqa: BLE001
+            log.exception("Webhook %d: delivery failed", webhook_id)
+        finally:
+            self.db.close_thread()
+            with self._lock:
+                self._busy.discard(webhook_id)
 
     def _deliver_one(self, d: dict[str, Any]) -> None:
-        now = self.clock()
         did = int(d["id"])
         wid = int(d["webhook_id"])
 
@@ -136,7 +164,7 @@ class WebhookRunner:
             with self.db.tx():
                 self.db.x(
                     "UPDATE webhook_deliveries SET status='skipped', next_try_at=NULL, finished_at=? WHERE id=?",
-                    (now, did),
+                    (self.clock(), did),
                 )
             self.on_change({"type": "webhook.delivery", "id": did})
             return
@@ -144,7 +172,7 @@ class WebhookRunner:
         target_url = self.vault.open(d["wh_url_enc"])
         origin = d["wh_origin"] or "webhook target"
         payload = jload(d["payload_json"], {})
-        headers = {"Content-Type": "application/json", "User-Agent": "Pingdesk/0.1", "X-Pingdesk-Delivery": str(did)}
+        headers = {"X-Pingdesk-Delivery": str(did)}
         token = self.vault.open(d["wh_token_enc"])
         if token:
             headers["Authorization"] = f"Bearer {token}"
@@ -157,8 +185,7 @@ class WebhookRunner:
             permanent = True
         else:
             try:
-                resp = httpx.post(target_url, json=payload, headers=headers, timeout=15.0, follow_redirects=False)
-                http_status = int(resp.status_code)
+                http_status, _ = send("POST", target_url, deadline=DEADLINE_S, body=payload, headers=headers)
                 if 200 <= http_status < 300:
                     pass
                 elif http_status in (408, 429) or http_status >= 500:
@@ -167,10 +194,14 @@ class WebhookRunner:
                     # 3xx redirects and other 4xx/unlisted codes fail immediately without retry.
                     err = f"{origin} rejected with HTTP {http_status}."
                     permanent = True
+            except UNUSABLE as e:
+                err = f"The address or token for {origin} can't be used: {type(e).__name__}. Save the webhook again."
+                permanent = True
             except httpx.HTTPError as e:
                 # Never include full URL path/query/credentials in stored errors.
                 err = f"Can't reach {origin}: {type(e).__name__}."
 
+        now = self.clock()
         attempts = int(d["attempts"]) + 1
         ok = http_status is not None and 200 <= http_status < 300
 
@@ -225,14 +256,13 @@ class WebhookRunner:
             "count": 1,
         }
         payload = build_payload(0, fake_alert, public_url, event="webhook.test")
-        headers = {"Content-Type": "application/json", "User-Agent": "Pingdesk/0.1", "X-Pingdesk-Delivery": "0"}
+        headers = {"X-Pingdesk-Delivery": "0"}
         token = self.vault.open(wh.get("token_enc"))
         if token:
             headers["Authorization"] = f"Bearer {token}"
         try:
-            resp = httpx.post(target_url, json=payload, headers=headers, timeout=10.0, follow_redirects=False)
-            ok = 200 <= resp.status_code < 300
-            err = "" if ok else f"{origin} answered HTTP {resp.status_code}."
-            return {"ok": ok, "status_code": int(resp.status_code), "error": err}
-        except httpx.HTTPError as e:
+            code, _ = send("POST", target_url, deadline=10.0, body=payload, headers=headers)
+            ok = 200 <= code < 300
+            return {"ok": ok, "status_code": code, "error": "" if ok else f"{origin} answered HTTP {code}."}
+        except (httpx.HTTPError, *UNUSABLE) as e:
             return {"ok": False, "status_code": None, "error": f"Can't reach {origin}: {type(e).__name__}."}

@@ -240,17 +240,30 @@ def since(
     if not include_info:
         where.append("status != 'info'")
 
-    rows = db.q(
-        f"SELECT * FROM alerts WHERE {' AND '.join(where)} ORDER BY last_at DESC, id DESC LIMIT 2000",
+    cond = " AND ".join(where)
+    counts = db.q(
+        "SELECT app, kind, COUNT(*) AS alerts, SUM(count) AS posts, MAX(last_at) AS newest "
+        f"FROM alerts WHERE {cond} GROUP BY app, kind ORDER BY newest DESC, kind",
         args,
     )
-    grouped: dict[str, list[dict[str, Any]]] = {}
-    for r in rows:
+    totals: dict[str, int] = {}
+    kinds: dict[str, dict[str, int]] = {}
+    newest: dict[str, float] = {}
+    for r in counts:
+        totals[r["app"]] = totals.get(r["app"], 0) + int(r["alerts"])
+        kinds.setdefault(r["app"], {})[r["kind"]] = int(r["posts"])
+        newest.setdefault(r["app"], float(r["newest"]))
+    grouped: dict[str, list[dict[str, Any]]] = {a: [] for a in totals}
+    for r in db.q(
+        "SELECT * FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY app ORDER BY last_at DESC, id DESC) AS nth "
+        f"FROM alerts WHERE {cond}) WHERE nth <= ? ORDER BY last_at DESC, id DESC",
+        (*args, cap_per),
+    ):
         grouped.setdefault(r["app"], []).append(r)
 
     # Round-robin 1 item per app in newest-first order until hard cap `cap_total` is reached.
     # Apps past the cap remain in `apps` with shown=0 and exact total/more/by_kind counts.
-    app_names = sorted(grouped.keys(), key=lambda a: (-float(grouped[a][0]["last_at"]), a))
+    app_names = sorted(grouped.keys(), key=lambda a: (-newest.get(a, 0.0), a))
     alloc: dict[str, int] = {a: 0 for a in app_names}
     used = 0
     progressed = True
@@ -267,9 +280,7 @@ def since(
     apps_out: list[dict[str, Any]] = []
     for a in app_names:
         a_rows = grouped[a]
-        by_kind: dict[str, int] = {}
-        for r in a_rows:
-            by_kind[r["kind"]] = by_kind.get(r["kind"], 0) + int(r["count"])
+        a_total = totals.get(a, len(a_rows))
         n_show = alloc[a]
         items = [
             {
@@ -287,14 +298,14 @@ def since(
         apps_out.append(
             {
                 "app": a,
-                "total": len(a_rows),
+                "total": a_total,
                 "shown": len(items),
-                "more": max(0, len(a_rows) - len(items)),
-                "by_kind": by_kind,
+                "more": max(0, a_total - len(items)),
+                "by_kind": kinds.get(a, {}),
                 "items": items,
             }
         )
-    return {"from": fmt_ts(lo, tz), "to": fmt_ts(hi, tz), "total": len(rows), "apps": apps_out}
+    return {"from": fmt_ts(lo, tz), "to": fmt_ts(hi, tz), "total": sum(totals.values()), "apps": apps_out}
 
 
 def list_apps(db: DB, tz: str, now: float, ctx: Ctx) -> dict[str, Any]:

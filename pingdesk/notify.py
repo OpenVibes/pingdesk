@@ -88,6 +88,11 @@ def _clean_summary(text: str, fallback: str) -> str:
     return clean[: MAX_SUMMARY - 1].rstrip() + "…"
 
 
+def _whole_text(text: str) -> str:
+    """Replace half characters (a cut emoji), which neither SQLite nor UTF-8 can hold."""
+    return text.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+
+
 def _retry_after(headers: Any) -> float | None:
     if not headers:
         return None
@@ -210,7 +215,7 @@ class Notifier:
             "fetch": fetch,
             "at": at_str,
         }
-        payload = json.dumps(body, ensure_ascii=False, separators=(",", ":"))
+        payload = _whole_text(json.dumps(body, ensure_ascii=False, separators=(",", ":")))
 
         self._enforce_cap(conn)
         cur = conn.execute(
@@ -313,7 +318,7 @@ class Notifier:
         now = time.time()
         with self._open_db() as conn:
             rows = conn.execute(
-                "SELECT id, payload, attempts FROM notify_outbox "
+                "SELECT id, payload, attempts, created_at FROM notify_outbox "
                 "WHERE status='pending' AND next_try_at <= ? ORDER BY id ASC LIMIT ?",
                 (now, self.batch_size),
             ).fetchall()
@@ -323,13 +328,17 @@ class Notifier:
         self._send_items(items, counts)
         return counts
 
+    def _alert_key(self, row: dict[str, Any]) -> str:
+        """Stable across retries; the time keeps a restored or second outbox from reusing old keys."""
+        return f"{self.app}:{row['id']}:{int(float(row['created_at']) * 1000)}"
+
     def _send_items(self, items: list[dict[str, Any]], counts: dict[str, int]) -> None:
         alerts: list[dict[str, Any]] = []
         key_to_row: dict[str, dict[str, Any]] = {}
         bad_rows: list[tuple[int, str]] = []
 
         for r in items:
-            key = f"{self.app}:{r['id']}"
+            key = self._alert_key(r)
             try:
                 obj = json.loads(r["payload"])
                 if not isinstance(obj, dict):
@@ -384,7 +393,7 @@ class Notifier:
             if len(items) > 1:
                 # Isolate bad rows so one malformed payload cannot block valid ones.
                 for single in items:
-                    if f"{self.app}:{single['id']}" in key_to_row:
+                    if self._alert_key(single) in key_to_row:
                         self._send_items([single], counts)
                 return
             self._mark_rejected([(int(items[0]["id"]), err or f"HTTP {status}")])

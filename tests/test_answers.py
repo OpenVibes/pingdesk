@@ -114,7 +114,7 @@ def test_reopen_with_answer_validation_scope_webhook_refire_and_second_question(
     assert mails[1]["body"]["dedupe"] == f"pingdesk:alert:{aid}:q2"
     assert mails[1]["body"]["thread"] == f"pingdesk-alert-{aid}"
 
-    # Plain reopen WITHOUT answer does NOT refire webhook and does NOT allow a 3rd mail for the unanswered Q2!
+    # Plain reopen WITHOUT answer does NOT refire the webhook; the next question gets its own mail.
     c.post(f"/api/v1/alerts/{aid}/reopen", headers=auth(tok["full"]), json={"note": "Try again without answer"})
     env["app"].state.desk.run_tick()
     assert len([r for r in stub_http.requests if r["path"] == "/hook"]) == 2
@@ -125,8 +125,9 @@ def test_reopen_with_answer_validation_scope_webhook_refire_and_second_question(
         headers=auth(tok["sweep"]),
         json={"question": "Still asking Q2?", "lease_id": cl3["alert"]["lease_id"]},
     ).json()
-    assert nm3["mail_sent"] is False
-    assert len([r for r in stub_http.requests if r["path"].endswith("/api/v1/mails")]) == 2
+    assert nm3["mail_sent"] is True
+    mails = [r for r in stub_http.requests if r["path"].endswith("/api/v1/mails")]
+    assert len(mails) == 3 and mails[2]["body"]["dedupe"] == f"pingdesk:alert:{aid}:q3"
 
 
 def test_ping_mail_reply_answers_and_reopens_across_restart(tmp_path: Path, stub_http: StubHTTP):

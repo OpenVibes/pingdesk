@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import time
 from typing import Any, Callable
 
@@ -15,6 +16,9 @@ from .db import DB, Conflict, Invalid, NotFound, Vault
 from .deps import Ctx
 from .mail import MailLink
 from .webhooks import WebhookRunner
+
+
+log = logging.getLogger("pingdesk")
 
 
 class Desk:
@@ -58,11 +62,14 @@ class Desk:
         return {**self.runtime_cfg(), "mail": self.mail.public_state()}
 
     def patch_settings(self, ctx: Ctx, patch: dict[str, Any]) -> dict[str, Any]:
-        updated = adm.validate_settings_patch(patch, self.runtime_cfg())
+        adm.validate_settings_patch(patch, self.runtime_cfg())
+        mail_patch = patch.get("mail")
+        # Asks the mail server for its health, so it must not hold the write lock.
+        mail = self.mail.prepare(mail_patch) if isinstance(mail_patch, dict) else None
         with self.db.tx():
-            self.db.set_meta("settings", updated)
-            if "mail" in patch and isinstance(patch["mail"], dict):
-                self.mail.save(patch["mail"])
+            self.db.set_meta("settings", adm.validate_settings_patch(patch, self.runtime_cfg()))
+            if mail is not None:
+                self.db.set_meta("mail", mail)
             adm.record_change(self.db, self.clock(), ctx, "pingdesk.settings.updated", "settings", "Settings", "Updated settings")
         self.bus.publish({"type": "settings.changed", "id": 0})
         return self.get_settings()
@@ -77,10 +84,8 @@ class Desk:
             events, stuck_ids = lse.expire_due_in_tx(self.db, self.clock(), mail_enabled=self.mail.target() is not None)
         for ev in events:
             self.bus.publish(ev)
-        if stuck_ids:
-            pub = self.runtime_cfg()["public_url"]
-            for aid in stuck_ids:
-                self.mail.deliver_stuck(aid, pub)
+        if stuck_ids and self.on_work is not None:
+            self.on_work()  # The mail goes out in the background, so a read never waits for the mail server.
         return len(events)
 
     def claim_alerts(self, ctx: Ctx, **kwargs: Any) -> dict[str, Any]:
@@ -317,12 +322,27 @@ class Desk:
             "keys": int(del_keys),
         }
 
-    def run_tick(self, *, force_retention: bool = False) -> None:
-        self.expire_stale_leases()
-        self.mail.poll_replies(self._apply_mail_reply)
-        self.webhooks.process_due()
-        self.mail.process_due(self.runtime_cfg()["public_url"])
+    def _retention_due(self, force: bool) -> None:
         now = self.clock()
-        if force_retention or (now - self._last_retention >= 600.0):
+        if force or (now - self._last_retention >= 600.0):
             self._last_retention = now
             self.run_retention()
+
+    def run_tick(self, *, force_retention: bool = False, wait: bool = True) -> None:
+        """One round of upkeep. A step that fails is logged and never stops the others.
+
+        `wait=False` leaves slow webhooks running, so one of them can't hold up the next round.
+        """
+        steps: tuple[Callable[[], object], ...] = (
+            self.expire_stale_leases,
+            lambda: self.webhooks.process_due(wait=wait),
+            lambda: self.mail.poll_replies(self._apply_mail_reply),
+            lambda: self.webhooks.process_due(wait=wait),  # an answered alert calls its webhooks again
+            lambda: self.mail.process_due(self.runtime_cfg()["public_url"]),
+            lambda: self._retention_due(force_retention),
+        )
+        for step in steps:
+            try:
+                step()
+            except Exception:  # noqa: BLE001
+                log.exception("An upkeep step failed")
