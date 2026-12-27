@@ -16,7 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.routing import Mount, Route
 
-from . import NAME, SLOGAN, SLUG, __version__
+from . import NAME, SLOGAN, SLUG, __version__, changes
 from .auth import Auth
 from .bus import Bus
 from .config import Settings
@@ -87,6 +87,7 @@ def create_app(settings: Settings | None = None, *, clock: Callable[[], float] |
     settings = settings or Settings.from_env()
     settings.data.mkdir(parents=True, exist_ok=True)
     db = DB(settings.data / "pingdesk.db")
+    changes.fill(db)
     vault = Vault(settings.data)
     bus = Bus()
     desk = Desk(db, bus, vault, settings, clock=clock)

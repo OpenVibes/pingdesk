@@ -6,6 +6,7 @@ import re
 from typing import Any, Callable
 
 from . import admin as adm
+from . import changes as chg
 from .bus import Bus
 from .db import DB, Invalid, jdump
 from .deps import Ctx
@@ -215,6 +216,7 @@ def ingest_batch(
                     assert updated_row is not None
                     if webhooks.enqueue_for_alert(updated_row, public_url):
                         deliveries_queued = True
+                chg.alert(db, now, chg.actor_of(ctx), "updated", aid, a["kind"], "Posted again")
                 accepted.append({"key": key, "id": aid, "folded": True})
                 events.append({"type": "alert.folded", "id": aid, "app": a["app"], "kind": a["kind"]})
             else:
@@ -255,6 +257,9 @@ def ingest_batch(
                     assert new_row is not None
                     if webhooks.enqueue_for_alert(new_row, public_url):
                         deliveries_queued = True
+                chg.app_seen(db, now, chg.actor_of(ctx), a["app"], "Its first alert")
+                chg.alert(db, now, chg.actor_of(ctx), "created", aid, a["kind"],
+                          "Posted, waits for an agent" if target_status == "open" else "Posted as information")
                 accepted.append({"key": key, "id": aid, "folded": False})
                 events.append({"type": "alert.created", "id": aid, "app": a["app"], "kind": a["kind"]})
 

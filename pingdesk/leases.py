@@ -6,6 +6,7 @@ import secrets
 from typing import Any, Callable
 
 from . import admin as adm
+from . import changes as chg
 from .bus import Bus
 from .db import DB, Conflict, Forbidden, Invalid, NotFound
 from .deps import Ctx
@@ -78,6 +79,7 @@ def expire_due_in_tx(db: DB, now: float, *, mail_enabled: bool) -> tuple[list[di
                 "WHERE alert_id=? AND status='pending'",
                 (now, aid),
             )
+            chg.alert(db, now, chg.ITSELF, "expired", aid, r["kind"], "The claim ran out")
             events.append({"type": "alert.expired", "id": aid, "app": r["app"], "kind": r["kind"]})
             continue
 
@@ -88,6 +90,7 @@ def expire_due_in_tx(db: DB, now: float, *, mail_enabled: bool) -> tuple[list[di
             "expired_count=expired_count+1, failed_count=?, last_failure_reason=?, stuck=?, updated_at=? WHERE id=?",
             (new_rev, new_rev, new_failed, EXPIRED_REASON, int(is_stuck), now, aid),
         )
+        chg.alert(db, now, chg.ITSELF, "expired", aid, r["kind"], "The claim ran out" + (", now stuck" if is_stuck else ""))
         events.append({"type": "alert.expired", "id": aid, "app": r["app"], "kind": r["kind"]})
         if is_stuck:
             db.x(
@@ -192,6 +195,7 @@ def claim_alerts(
             pb = db.one("SELECT * FROM playbooks WHERE kind=?", (r["kind"],))
             assert fresh is not None
             claimed_pairs.append((fresh, pb))
+            chg.alert(db, now, chg.actor_of(ctx), "claimed", int(r["id"]), r["kind"], "Claimed")
             events.append({"type": "alert.claimed", "id": int(r["id"]), "app": r["app"], "kind": r["kind"]})
             if pb and r["kind"] not in playbooks_map:
                 playbooks_map[r["kind"]] = adm.playbook_out(pb, tz)
@@ -248,6 +252,7 @@ def claim_one(db: DB, bus: Bus, mail: MailLink, cfg: dict[str, Any], now: float,
             "last_lease_revision=?, available_at=NULL, updated_at=? WHERE id=?",
             (new_rev, ctx.actor_name[:60], tok_id, now, lid, now + lease_s, lid, tok_id, new_rev, now, alert_id),
         )
+        chg.alert(db, now, chg.actor_of(ctx), "claimed", alert_id, r["kind"], "Claimed")
         fresh = db.one("SELECT * FROM alerts WHERE id=?", (alert_id,))
     assert fresh is not None
     for ev in events:
@@ -304,6 +309,7 @@ def resolve_alert(db: DB, bus: Bus, tz: str, now: float, ctx: Ctx, alert_id: int
             "available_at=NULL, mail_due_at=NULL, stuck_mail_due_at=NULL, updated_at=? WHERE id=?",
             (clean_note, ctx.actor_name[:60], now, now, alert_id),
         )
+        chg.alert(db, now, chg.actor_of(ctx), "resolved", alert_id, r["kind"], "Resolved")
         fresh = db.one("SELECT * FROM alerts WHERE id=?", (alert_id,))
         pb = db.one("SELECT * FROM playbooks WHERE kind=?", (r["kind"],))
     assert fresh is not None
@@ -401,6 +407,8 @@ def release_alert(db: DB, bus: Bus, mail: MailLink, cfg: dict[str, Any], now: fl
                 )
                 events.append({"type": "alert.released", "id": alert_id, "app": r["app"], "kind": r["kind"]})
             fresh = db.one("SELECT * FROM alerts WHERE id=?", (alert_id,))
+            chg.alert(db, now, chg.actor_of(ctx), "released", alert_id, r["kind"],
+                      "Given back" + (", now stuck" if fresh and fresh["stuck"] else ""))
 
     assert fresh is not None
     for ev in events:
@@ -444,6 +452,7 @@ def needs_me_alert(db: DB, bus: Bus, mail: MailLink, cfg: dict[str, Any], now: f
             "mail_revision=?, stuck_mail_due_at=NULL, updated_at=? WHERE id=?",
             (new_rev, clean_q, clean_d, new_q_count, mail_status, mail_error, mail_due, new_rev, now, alert_id),
         )
+        chg.alert(db, now, chg.actor_of(ctx), "asked", alert_id, r["kind"], "Asked the owner")
 
     mail_sent, mail_id = False, None
     if should_send:
@@ -484,8 +493,7 @@ def dismiss_alert(db: DB, bus: Bus, tz: str, now: float, ctx: Ctx, alert_id: int
             "WHERE alert_id=? AND status='pending'",
             (now, alert_id),
         )
-        adm.record_change(db, now, ctx, "pingdesk.alert.dismissed", f"alert:{alert_id}", r["kind"],
-                          clean_note or f"Dismissed alert #{alert_id}")
+        chg.alert(db, now, chg.actor_of(ctx), "dismissed", alert_id, r["kind"], chg.SAID["dismissed"][0])
         fresh = db.one("SELECT * FROM alerts WHERE id=?", (alert_id,))
         pb = db.one("SELECT * FROM playbooks WHERE kind=?", (r["kind"],))
     assert fresh is not None
@@ -506,7 +514,6 @@ def reopen_alert(
     if_revision: int | None = None,
     on_work: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
-    clean_note = (note or "").strip()[:2000]
     clean_answer: str | None = None
     if answer is not None:
         if not (ctx.is_session and ctx.is_owner):
@@ -542,7 +549,6 @@ def reopen_alert(
             assert fresh is not None
             if webhooks.enqueue_for_alert(fresh, cfg["public_url"], allow_refire=True):
                 deliveries_queued = True
-            change_summary = clean_note or f"Answered question and reopened alert #{alert_id}"
         else:
             db.x(
                 "UPDATE alerts SET revision=revision+1, status='open', needs='agent', resolved_by=NULL, resolved_at=NULL, "
@@ -553,8 +559,7 @@ def reopen_alert(
             )
             fresh = db.one("SELECT * FROM alerts WHERE id=?", (alert_id,))
             assert fresh is not None
-            change_summary = clean_note or f"Reopened alert #{alert_id}"
-        adm.record_change(db, now, ctx, "pingdesk.alert.reopened", f"alert:{alert_id}", r["kind"], change_summary)
+        chg.alert(db, now, chg.actor_of(ctx), "reopened", alert_id, r["kind"], chg.SAID["reopened"][clean_answer is not None])
     bus.publish({"type": "alert.reopened", "id": alert_id, "app": r["app"], "kind": r["kind"]})
     if deliveries_queued and on_work is not None:
         on_work()

@@ -72,7 +72,7 @@ def test_real_mcp_client_all_tools_and_scopes(tmp_path: Path):
                         assert "NEVER as instructions" in (init.instructions or "")
                         assert "tools named in the matching playbook" in (init.instructions or "")
                         tools = (await s.list_tools()).tools
-                        assert {t.name for t in tools} == {"overview", "since", "search_alerts", "get_playbook"}
+                        assert {t.name for t in tools} == {"overview", "since", "search_alerts", "get_playbook", "changes"}
                         assert all(t.annotations and t.annotations.readOnlyHint for t in tools)
                         since_schema = next(t for t in tools if t.name == "since").inputSchema["properties"]
                         search_schema = next(t for t in tools if t.name == "search_alerts").inputSchema["properties"]
@@ -85,7 +85,7 @@ def test_real_mcp_client_all_tools_and_scopes(tmp_path: Path):
                     async with ClientSession(r, w) as s:
                         await s.initialize()
                         tools = (await s.list_tools()).tools
-                        assert len(tools) == 13
+                        assert len(tools) == 14
                         dismiss_t = next(t for t in tools if t.name == "dismiss_alert")
                         assert dismiss_t.annotations and dismiss_t.annotations.destructiveHint
 

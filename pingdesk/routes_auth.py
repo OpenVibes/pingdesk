@@ -7,6 +7,7 @@ from typing import Any
 from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel
 
+from . import changes as chg
 from .auth import Auth
 from .db import NotFound
 from .deps import COOKIE, need_session
@@ -87,7 +88,7 @@ def logout(request: Request, response: Response) -> dict[str, Any]:
 @router.post("/auth/logout-all")
 def logout_all(request: Request, response: Response) -> dict[str, Any]:
     c = need_session(request)
-    _auth(request).revoke_all(c.uid)
+    _auth(request).revoke_all(c.uid, chg.actor_of(c))
     response.delete_cookie(COOKIE, path="/")
     return {"ok": True}
 
@@ -126,13 +127,13 @@ def list_keys(request: Request) -> dict[str, Any]:
 @router.post("/keys", status_code=201)
 def create_key(body: KeyIn, request: Request) -> dict[str, Any]:
     c = need_session(request)
-    raw, row = _auth(request).issue(c.uid, "key", body.name, body.scope, body.app)
+    raw, row = _auth(request).issue(c.uid, "key", body.name, body.scope, body.app, by=chg.actor_of(c))
     return {"key": _auth(request).key_out(row, _tz(request)), "token": raw}
 
 
 @router.delete("/keys/{key_id}")
 def delete_key(key_id: int, request: Request) -> dict[str, Any]:
     c = need_session(request)
-    if not _auth(request).revoke(c.uid, key_id, "key"):
+    if not _auth(request).revoke(c.uid, key_id, "key", chg.actor_of(c)):
         raise NotFound("No such key.")
     return {"ok": True}

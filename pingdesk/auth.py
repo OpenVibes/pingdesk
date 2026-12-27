@@ -10,6 +10,7 @@ import threading
 import time
 from typing import Any
 
+from . import changes as chg
 from .db import DB, Forbidden, Invalid, NotFound, TooMany, Unauthorized
 from .times import fmt_ts
 
@@ -180,6 +181,7 @@ class Auth:
         name: str = "",
         scope: str = "full",
         app_scope: str | None = None,
+        by: chg.Actor = chg.ITSELF,
     ) -> tuple[str, dict[str, Any]]:
         if kind not in ("session", "key"):
             raise Invalid("kind must be session or key.")
@@ -206,13 +208,18 @@ class Auth:
             "last_used_at": now if kind == "session" else None,
             "expires_at": now + self.session_days * 86400 if kind == "session" else None,
         }
-        row["id"] = int(
-            self.db.x(
-                "INSERT INTO tokens(user_id,kind,name,scope,app_scope,prefix,token_hash,created_at,last_used_at,expires_at) "
-                "VALUES(:user_id,:kind,:name,:scope,:app_scope,:prefix,:token_hash,:created_at,:last_used_at,:expires_at)",
-                row,
-            ).lastrowid
-        )
+        with self.db.tx():
+            row["id"] = int(
+                self.db.x(
+                    "INSERT INTO tokens(user_id,kind,name,scope,app_scope,prefix,token_hash,created_at,last_used_at,expires_at) "
+                    "VALUES(:user_id,:kind,:name,:scope,:app_scope,:prefix,:token_hash,:created_at,:last_used_at,:expires_at)",
+                    row,
+                ).lastrowid
+            )
+            if kind == "key":
+                if cleaned_app:
+                    chg.app_seen(self.db, now, by, cleaned_app, "Its first key")
+                chg.record(self.db, now, by, "key.created", f"key:{row['id']}", row["name"], f"New key, scope {scope}")
         return raw, row
 
     def check(self, raw: str | None) -> tuple[dict[str, Any], dict[str, Any]] | None:
@@ -240,17 +247,23 @@ class Auth:
             self.db.val("SELECT 1 FROM tokens WHERE id=? AND (expires_at IS NULL OR expires_at > ?)", (token_id, time.time()))
         )
 
-    def revoke(self, user_id: int, token_id: int, kind: str | None = None) -> bool:
-        return (
-            self.db.x(
-                "DELETE FROM tokens WHERE id=? AND user_id=? AND (? IS NULL OR kind=?)",
-                (token_id, user_id, kind, kind),
-            ).rowcount
-            > 0
-        )
+    def _drop(self, rows: list[dict[str, Any]], by: chg.Actor) -> int:
+        for t in rows:
+            self.db.x("DELETE FROM tokens WHERE id=?", (t["id"],))
+            if t["kind"] == "key":
+                chg.record(self.db, time.time(), by, "key.deleted", f"key:{t['id']}", t["name"], "Key removed")
+        return len(rows)
 
-    def revoke_all(self, user_id: int) -> int:
-        return self.db.x("DELETE FROM tokens WHERE user_id=?", (user_id,)).rowcount
+    def revoke(self, user_id: int, token_id: int, kind: str | None = None, by: chg.Actor = chg.ITSELF) -> bool:
+        with self.db.tx():
+            rows = self.db.q(
+                "SELECT id, kind, name FROM tokens WHERE id=? AND user_id=? AND (? IS NULL OR kind=?)", (token_id, user_id, kind, kind)
+            )
+            return self._drop(rows, by) > 0
+
+    def revoke_all(self, user_id: int, by: chg.Actor = chg.ITSELF) -> int:
+        with self.db.tx():
+            return self._drop(self.db.q("SELECT id, kind, name FROM tokens WHERE user_id=?", (user_id,)), by)
 
     def rename(self, user_id: int, name: str) -> dict[str, Any]:
         self.db.x("UPDATE users SET name=? WHERE id=?", ((name or "").strip()[:80], user_id))

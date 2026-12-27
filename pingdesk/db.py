@@ -208,6 +208,7 @@ CREATE TABLE IF NOT EXISTS changes(
   summary TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_changes_at ON changes(at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_changes_object ON changes(object, kind);
 
 CREATE TABLE IF NOT EXISTS tombstones(
   id INTEGER PRIMARY KEY AUTOINCREMENT,

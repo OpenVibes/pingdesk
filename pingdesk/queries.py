@@ -5,9 +5,10 @@ from __future__ import annotations
 from typing import Any
 
 from . import admin as adm
+from . import timewords
 from .db import DB, Invalid, NotFound
 from .deps import Ctx
-from .times import fmt_ts, one_line, parse_bound, safe_fts_query
+from .times import fmt_ts, one_line, parse_bound, safe_fts_query, zone
 
 NEEDS_VALUES = ("agent", "info")
 PRIORITIES = ("urgent", "normal", "low")
@@ -94,6 +95,18 @@ def overview(db: DB, tz: str, now: float) -> dict[str, Any]:
     }
 
 
+def _bound(value: str | None, *, end: bool, tz: str, now: float) -> float | None:
+    """One end of a range, as `since` reads it, and besides that every word of docs/CHANGES.md."""
+    try:
+        return parse_bound(value, end=end, tz=tz, now=now)
+    except Invalid:
+        try:
+            lo, hi = timewords.span(value, None, zone(tz), now) if not end else timewords.span(None, value, zone(tz), now)
+        except timewords.BadTime as e:
+            raise Invalid(str(e)) from None
+        return hi - 0.001 if end and hi is not None else lo
+
+
 def list_alerts(
     db: DB,
     tz: str,
@@ -163,8 +176,8 @@ def list_alerts(
         where.append("(a.actor_type=? OR a.actor_name=?)")
         args.extend([a_val.lower(), a_val])
 
-    lo = parse_bound(from_s, end=False, tz=tz, now=now)
-    hi = parse_bound(to_s, end=True, tz=tz, now=now)
+    lo = _bound(from_s, end=False, tz=tz, now=now)
+    hi = _bound(to_s, end=True, tz=tz, now=now)
     if lo is not None:
         where.append(f"{col} >= ?")
         args.append(lo)

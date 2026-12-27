@@ -15,7 +15,7 @@ from .conftest import alert_payload, auth
 def test_registration_closes_and_password_min_10(tmp_path: Path):
     app = create_app(Settings(data=tmp_path / "d", run_background=False))
     with TestClient(app) as c:
-        assert c.get("/api/v1/health").json() == {"app": "pingdesk", "version": "0.1.1", "ok": True}
+        assert c.get("/api/v1/health").json() == {"app": "pingdesk", "version": "0.1.2", "ok": True}
         assert c.get("/api/v1/auth/state").json() == {"needs_owner": True, "registration_open": True}
 
         # Short password (<10 chars) rejected.

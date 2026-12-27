@@ -1,4 +1,4 @@
-"""Playbooks, webhooks, settings, changes audit log and object serializers."""
+"""Playbooks, webhooks, settings and object serializers."""
 
 from __future__ import annotations
 
@@ -9,9 +9,10 @@ from typing import Any
 
 import httpx
 
+from . import changes as chg
 from .db import DB, Invalid, NotFound, Vault, jload
 from .deps import Ctx
-from .times import fmt_ts, origin_of, parse_bound, zone
+from .times import fmt_ts, origin_of, zone
 
 APP_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
 KIND_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*(\.[a-z0-9][a-z0-9_-]*){2,3}$")
@@ -201,24 +202,8 @@ def delivery_out(row: dict[str, Any], tz: str) -> dict[str, Any]:
     }
 
 
-def change_out(row: dict[str, Any], tz: str) -> dict[str, Any]:
-    return {
-        "id": int(row["id"]),
-        "at": fmt_ts(row["at"], tz),
-        "kind": row["kind"],
-        "object": row["object"],
-        "title": row["title"],
-        "actor": {"type": row["actor_type"], "name": row["actor_name"], "via": row["actor_via"]},
-        "summary": row["summary"],
-    }
-
-
 def record_change(db: DB, now: float, ctx: Ctx, kind: str, obj: str, title: str, summary: str) -> None:
-    db.x(
-        "INSERT INTO changes(at, kind, object, title, actor_type, actor_name, actor_via, summary) "
-        "VALUES(?, ?, ?, ?, ?, ?, ?, ?)",
-        (now, kind, obj[:128], title[:128], ctx.actor_type, ctx.actor_name[:60], ctx.via, summary[:200]),
-    )
+    chg.record(db, now, chg.actor_of(ctx), kind, obj, title, summary)
 
 
 def record_tombstone(db: DB, now: float, kind: str, obj_id: str, title: str, by_name: str) -> None:
@@ -255,50 +240,6 @@ def new_kinds_list(db: DB, tz: str) -> list[dict[str, Any]]:
         }
         for r in rows
     ]
-
-
-def list_changes(
-    db: DB,
-    tz: str,
-    now: float,
-    *,
-    from_s: str | None = None,
-    to_s: str | None = None,
-    kinds: str | None = None,
-    actor: str | None = None,
-    limit: int = 50,
-    cursor: str | None = None,
-) -> dict[str, Any]:
-    lim = max(1, min(100, int(limit)))
-    where: list[str] = []
-    args: list[Any] = []
-    lo = parse_bound(from_s, end=False, tz=tz, now=now)
-    hi = parse_bound(to_s, end=True, tz=tz, now=now)
-    if lo is not None:
-        where.append("at >= ?")
-        args.append(lo)
-    if hi is not None:
-        where.append("at <= ?")
-        args.append(hi)
-    if kinds:
-        ks = [k.strip() for k in kinds.split(",") if k.strip()]
-        if ks:
-            where.append(f"kind IN ({','.join('?' * len(ks))})")
-            args.extend(ks)
-    if actor:
-        where.append("(actor_type=? OR actor_name=?)")
-        args.extend([actor.strip(), actor.strip()])
-    cur = decode_cursor(cursor)
-    if cur is not None:
-        where.append("(at < ? OR (at = ? AND id < ?))")
-        args.extend([cur[0], cur[0], cur[1]])
-    sql = "SELECT * FROM changes" + (" WHERE " + " AND ".join(where) if where else "") + " ORDER BY at DESC, id DESC LIMIT ?"
-    rows = db.q(sql, (*args, lim + 1))
-    nxt = None
-    if len(rows) > lim:
-        rows = rows[:lim]
-        nxt = encode_cursor(float(rows[-1]["at"]), int(rows[-1]["id"]))
-    return {"changes": [change_out(r, tz) for r in rows], "next_cursor": nxt}
 
 
 def validate_settings_patch(patch: dict[str, Any], cur: dict[str, Any]) -> dict[str, Any]:

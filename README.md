@@ -27,6 +27,7 @@ You have a few small apps on a home server and coding agents that could look aft
 - **Agents don't wake agents.** What an agent changes is written down as information, not handed out as work, unless a playbook says so.
 - **It can ring.** Webhooks wake your agents for the kinds you choose. They carry an id and a kind, no text.
 - **"What did I miss?"** One call sums up what changed since yesterday, app by app.
+- **Who did what here.** `changes` tells which key posted, claimed or resolved an alert, and when, for a time range such as `yesterday` or `last 7 days`. It never repeats an alert's text. The rules stand in [docs/CHANGES.md](docs/CHANGES.md); `sweep` and `post` keys can't read it.
 
 There is no Android app, on purpose: the web page fits a phone, and the phone is supposed to stay in your pocket.
 

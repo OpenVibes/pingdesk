@@ -7,6 +7,7 @@ import time
 from typing import Any, Callable
 
 from . import admin as adm
+from . import changes as chg
 from . import ingest as ing
 from . import leases as lse
 from . import queries as qry
@@ -70,7 +71,7 @@ class Desk:
             self.db.set_meta("settings", adm.validate_settings_patch(patch, self.runtime_cfg()))
             if mail is not None:
                 self.db.set_meta("mail", mail)
-            adm.record_change(self.db, self.clock(), ctx, "pingdesk.settings.updated", "settings", "Settings", "Updated settings")
+            adm.record_change(self.db, self.clock(), ctx, "settings.updated", "settings", "Settings", "Updated settings")
         self.bus.publish({"type": "settings.changed", "id": 0})
         return self.get_settings()
 
@@ -152,6 +153,10 @@ class Desk:
         self.expire_stale_leases()
         return qry.since(self.db, self.tz(), self.clock(), **kwargs)
 
+    def changes(self, **kwargs: Any) -> dict[str, Any]:
+        self.expire_stale_leases()
+        return chg.listing(self.db, self.tz(), self.clock(), **kwargs)
+
     def list_apps(self, ctx: Ctx) -> dict[str, Any]:
         self.expire_stale_leases()
         return qry.list_apps(self.db, self.tz(), self.clock(), ctx)
@@ -219,7 +224,7 @@ class Desk:
                         f"WHERE alert_id IN ({marks}) AND status='pending'",
                         (now, *open_ids),
                     )
-            ch_kind = "pingdesk.playbook.updated" if existed else "pingdesk.playbook.created"
+            ch_kind = "playbook.updated" if existed else "playbook.created"
             adm.record_change(self.db, now, ctx, ch_kind, f"playbook:{k}", k, f"Set mode={m}")
             row = self.db.one("SELECT * FROM playbooks WHERE kind=?", (k,))
         assert row is not None
@@ -233,7 +238,7 @@ class Desk:
             if self.db.x("DELETE FROM playbooks WHERE kind=?", (k,)).rowcount == 0:
                 raise NotFound(f"No playbook for '{k}'.")
             adm.record_tombstone(self.db, now, "playbook", k, k, ctx.actor_name)
-            adm.record_change(self.db, now, ctx, "pingdesk.playbook.deleted", f"playbook:{k}", k, "Deleted playbook")
+            adm.record_change(self.db, now, ctx, "playbook.deleted", f"playbook:{k}", k, "Deleted playbook")
         self.bus.publish({"type": "playbook.deleted", "id": 0, "app": app, "kind": k})
         return {"ok": True}
 
@@ -246,7 +251,7 @@ class Desk:
         with self.db.tx():
             row = adm.create_or_update_webhook(self.db, self.vault, now, data)
             adm.record_change(
-                self.db, now, ctx, "pingdesk.webhook.created", f"webhook:{row['id']}", row["name"],
+                self.db, now, ctx, "webhook.created", f"webhook:{row['id']}", row["name"],
                 f"Created webhook for {row['kind']}",
             )
         self.bus.publish({"type": "webhook.changed", "id": int(row["id"])})
@@ -260,7 +265,7 @@ class Desk:
                 raise NotFound("Webhook not found.")
             row = adm.create_or_update_webhook(self.db, self.vault, now, data, existing=ex)
             adm.record_change(
-                self.db, now, ctx, "pingdesk.webhook.updated", f"webhook:{webhook_id}", row["name"], "Updated webhook",
+                self.db, now, ctx, "webhook.updated", f"webhook:{webhook_id}", row["name"], "Updated webhook",
             )
         self.bus.publish({"type": "webhook.changed", "id": webhook_id})
         return {"webhook": adm.webhook_out(row, self.tz())}
@@ -274,7 +279,7 @@ class Desk:
             self.db.x("DELETE FROM webhooks WHERE id=?", (webhook_id,))
             adm.record_tombstone(self.db, now, "webhook", str(webhook_id), ex["name"], ctx.actor_name)
             adm.record_change(
-                self.db, now, ctx, "pingdesk.webhook.deleted", f"webhook:{webhook_id}", ex["name"], "Deleted webhook",
+                self.db, now, ctx, "webhook.deleted", f"webhook:{webhook_id}", ex["name"], "Deleted webhook",
             )
         self.bus.publish({"type": "webhook.changed", "id": webhook_id})
         return {"ok": True}
@@ -303,10 +308,14 @@ class Desk:
         cutoff = now - self.runtime_cfg()["retention_days"] * 86400.0
         rej_cutoff = now - 7 * 86400.0
         with self.db.tx():
-            del_alerts = self.db.x(
-                "DELETE FROM alerts WHERE status IN ('resolved','dismissed','info') AND updated_at < ?",
-                (cutoff,),
-            ).rowcount
+            old = self.db.q(
+                "SELECT id, kind FROM alerts WHERE status IN ('resolved','dismissed','info') AND updated_at < ? ORDER BY id", (cutoff,)
+            )
+            for r in old:
+                self.db.x("DELETE FROM alerts WHERE id=?", (r["id"],))
+                chg.alert(self.db, now, chg.ITSELF, "deleted", r["id"], r["kind"], "Finished long ago, cleared away")
+            del_alerts = len(old)
+            chg.prune(self.db, now)
             del_deliv = self.db.x("DELETE FROM webhook_deliveries WHERE created_at < ?", (cutoff,)).rowcount
             del_tomb = self.db.x("DELETE FROM tombstones WHERE deleted_at < ?", (cutoff,)).rowcount
             del_rej = self.db.x("DELETE FROM ingest_rejections WHERE at < ?", (rej_cutoff,)).rowcount

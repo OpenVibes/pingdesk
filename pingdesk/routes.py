@@ -227,10 +227,7 @@ def list_changes(
     cursor: str | None = None,
 ) -> dict[str, Any]:
     need_scope(request, ("read", "full"))
-    d = _desk(request)
-    return adm.list_changes(
-        d.db, d.tz(), d.clock(), from_s=from_, to_s=to, kinds=kinds, actor=actor, limit=limit, cursor=cursor
-    )
+    return _desk(request).changes(from_s=from_, to_s=to, kinds=kinds, actor=actor, limit=limit, cursor=cursor)
 
 
 # ---------------------------------------------------------------- claim & lifecycle

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pingdesk"
-version = "0.1.1"
+version = "0.1.2"
 description = "Pingdesk: one inbox for your agents."
 readme = "README.md"
 license = { text = "MIT" }
